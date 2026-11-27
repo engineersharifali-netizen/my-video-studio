@@ -5,11 +5,12 @@ A GitHub Actions-hosted, open-source rendering worker for the Sharif Automation 
 ## Current engine
 
 - Piper TTS (offline English narration; no paid TTS API)
-- Pillow (brand-safe technical title cards)
+- Pillow (brand-safe motion-graphics composition)
+- Wikimedia Commons retrieval (license-filtered industrial photo b-roll with per-asset attribution metadata)
 - FFmpeg (video encoding and audio muxing)
 - GitHub Actions (ephemeral cloud runner; no rendering on the user's PC)
 
-The worker currently creates a narrated motion-graphics explainer from a deterministic engineering-safe script template. It does **not** generate cinematic AI footage or model-specific wiring diagrams. It intentionally avoids inventing terminal names, parameter values, ratings, or electrical connections.
+The worker currently creates a narrated motion-graphics explainer from a deterministic engineering-safe script template. It now attempts to retrieve reusable industrial photography from Wikimedia Commons, filters for permissive/public-domain license labels, and writes `output/scenes/attribution.json` with source and license metadata. Retrieved photos are atmospheric backgrounds only; they are not treated as wiring diagrams or technical evidence. It does **not** generate cinematic AI footage or model-specific wiring diagrams. It intentionally avoids inventing terminal names, parameter values, ratings, or electrical connections.
 
 ## Why OpenMontage is not embedded as a runtime API
 
