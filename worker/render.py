@@ -4,7 +4,7 @@ import subprocess
 import textwrap
 import urllib.request
 from pathlib import Path
-from worker.assets import fetch_commons_images
+from assets import fetch_commons_images
 from PIL import Image, ImageDraw, ImageFont, ImageEnhance, ImageFilter
 
 ROOT = Path(__file__).resolve().parents[1]
