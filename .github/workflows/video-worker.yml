@@ -1,5 +1,5 @@
 name: Sharif Automation Cloud Video Worker
-run-name: Sharif Automation job #${{ github.event.client_payload.job_id || 'manual' }}
+run-name: "Sharif Automation job #${{ github.event.client_payload.job_id || 'manual' }}"
 
 on:
   repository_dispatch:
