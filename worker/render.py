@@ -136,7 +136,7 @@ def main():
     for i, card in enumerate(cards, 1):
         clip = OUT / f"clip_{i:02d}.mp4"
         frames = max(1, round(segment_duration * 30))
-        run(["ffmpeg","-y","-loop","1","-i",str(card),"-t",str(segment_duration),
+        run(["ffmpeg","-y","-i",str(card),
              "-vf",f"scale={width}:{height},zoompan=z='min(zoom+0.0005,1.08)':d={frames}:s={width}x{height}:fps=30,format=yuv420p",
              "-an","-c:v","libx264","-preset","veryfast","-crf","22",str(clip)])
         clips.append(clip)
