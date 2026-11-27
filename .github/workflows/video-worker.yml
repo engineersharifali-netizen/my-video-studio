@@ -1,4 +1,5 @@
 name: Sharif Automation Cloud Video Worker
+run-name: Sharif Automation job #${{ github.event.client_payload.job_id || 'manual' }}
 
 on:
   repository_dispatch:
@@ -55,37 +56,3 @@ jobs:
           path: output/final.mp4
           if-no-files-found: error
           retention-days: 7
-
-      - name: Notify Sharif Automation dashboard
-        if: always()
-        env:
-          JOB_PAYLOAD: ${{ toJSON(github.event.client_payload) }}
-          CALLBACK_TOKEN: ${{ secrets.VIDEO_WORKER_CALLBACK_TOKEN }}
-          JOB_STATUS: ${{ job.status }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          python - <<'PY'
-          import json, os, urllib.request
-          payload = json.loads(os.environ.get("JOB_PAYLOAD") or "{}")
-          job_id = payload.get("job_id")
-          if not job_id:
-              print("No dashboard job_id; manual workflow run only.")
-              raise SystemExit(0)
-          token = os.environ.get("CALLBACK_TOKEN")
-          if not token:
-              raise SystemExit("Missing VIDEO_WORKER_CALLBACK_TOKEN repository secret")
-          body = json.dumps({
-              "job_id": int(job_id),
-              "status": "completed" if os.environ.get("JOB_STATUS") == "success" else "failed",
-              "result_url": os.environ["RUN_URL"],
-              "error": "" if os.environ.get("JOB_STATUS") == "success" else "Cloud render failed. Open the workflow run for logs."
-          }).encode()
-          req = urllib.request.Request(
-              "https://sharif-automation.hatchable.site/api/jobs/callback",
-              data=body,
-              headers={"Content-Type":"application/json","X-Worker-Token":token},
-              method="POST"
-          )
-          with urllib.request.urlopen(req, timeout=20) as response:
-              print("Dashboard callback:", response.status, response.read().decode()[:500])
-          PY
