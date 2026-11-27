@@ -1,0 +1,91 @@
+name: Sharif Automation Cloud Video Worker
+
+on:
+  repository_dispatch:
+    types: [video_job]
+  workflow_dispatch:
+    inputs:
+      topic:
+        description: Video topic
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sharif-video-${{ github.event.client_payload.job_id || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout worker
+        uses: actions/checkout@v4
+
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install open-source renderer
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pillow piper-tts
+
+      - name: Render video
+        env:
+          JOB_PAYLOAD: ${{ toJSON(github.event.client_payload) }}
+          MANUAL_TOPIC: ${{ inputs.topic }}
+        run: python worker/render.py
+
+      - name: Upload MP4 artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sharif-automation-video-${{ github.run_id }}
+          path: output/final.mp4
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Notify Sharif Automation dashboard
+        if: always()
+        env:
+          JOB_PAYLOAD: ${{ toJSON(github.event.client_payload) }}
+          CALLBACK_TOKEN: ${{ secrets.VIDEO_WORKER_CALLBACK_TOKEN }}
+          JOB_STATUS: ${{ job.status }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python - <<'PY'
+          import json, os, urllib.request
+          payload = json.loads(os.environ.get("JOB_PAYLOAD") or "{}")
+          job_id = payload.get("job_id")
+          if not job_id:
+              print("No dashboard job_id; manual workflow run only.")
+              raise SystemExit(0)
+          token = os.environ.get("CALLBACK_TOKEN")
+          if not token:
+              raise SystemExit("Missing VIDEO_WORKER_CALLBACK_TOKEN repository secret")
+          body = json.dumps({
+              "job_id": int(job_id),
+              "status": "completed" if os.environ.get("JOB_STATUS") == "success" else "failed",
+              "result_url": os.environ["RUN_URL"],
+              "error": "" if os.environ.get("JOB_STATUS") == "success" else "Cloud render failed. Open the workflow run for logs."
+          }).encode()
+          req = urllib.request.Request(
+              "https://sharif-automation.hatchable.site/api/jobs/callback",
+              data=body,
+              headers={"Content-Type":"application/json","X-Worker-Token":token},
+              method="POST"
+          )
+          with urllib.request.urlopen(req, timeout=20) as response:
+              print("Dashboard callback:", response.status, response.read().decode()[:500])
+          PY
