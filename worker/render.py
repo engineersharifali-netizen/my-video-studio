@@ -4,7 +4,8 @@ import subprocess
 import textwrap
 import urllib.request
 from pathlib import Path
-from PIL import Image, ImageDraw, ImageFont
+from worker.assets import fetch_commons_images
+from PIL import Image, ImageDraw, ImageFont, ImageEnhance, ImageFilter
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "output"
@@ -73,8 +74,22 @@ def wrap(draw, text, fnt, max_width):
     if line: lines.append(line)
     return lines
 
-def make_card(index, title, body, topic, width, height):
-    im = Image.new("RGB", (width, height), (8, 18, 33))
+def make_card(index, title, body, topic, width, height, photo=None):
+    if photo and Path(photo).exists():
+        try:
+            source = Image.open(photo).convert("RGB")
+            scale = max(width / source.width, height / source.height)
+            source = source.resize((int(source.width * scale), int(source.height * scale)), Image.Resampling.LANCZOS)
+            left = (source.width - width) // 2
+            top = (source.height - height) // 2
+            im = source.crop((left, top, left + width, top + height)).filter(ImageFilter.GaussianBlur(radius=max(2, int(width*0.004))))
+            im = ImageEnhance.Brightness(im).enhance(0.30)
+            overlay = Image.new("RGB", (width, height), (5, 15, 28))
+            im = Image.blend(im, overlay, 0.48)
+        except Exception:
+            im = Image.new("RGB", (width, height), (8, 18, 33))
+    else:
+        im = Image.new("RGB", (width, height), (8, 18, 33))
     d = ImageDraw.Draw(im)
     # Abstract industrial grid and signal traces; no fabricated equipment or wiring.
     for x in range(0, width, 80):
@@ -126,9 +141,13 @@ def main():
     piper_input.write_text(narration, encoding="utf-8")
     run(["piper", "--model", str(OUT/(model+".onnx")), "--config", str(OUT/(model+".onnx.json")), "--input_file", str(piper_input), "--output_file", str(OUT/"narration.wav")])
 
+    # General-purpose industrial photography is used only as atmospheric b-roll.
+    # No stock image is interpreted as a wiring diagram or model-specific technical evidence.
+    photo_assets = fetch_commons_images(topic, ASSETS, limit=5)
     cards = []
     for i, (title, body) in enumerate(sections, 1):
-        cards.append(make_card(i, title, body, topic, width, height))
+        photo = photo_assets[(i - 1) % len(photo_assets)] if photo_assets else None
+        cards.append(make_card(i, title, body, topic, width, height, photo=photo))
     audio_probe = subprocess.check_output(["ffprobe","-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1",str(OUT/"narration.wav")], text=True)
     audio_duration = float(audio_probe.strip())
     # Match the requested runtime while preserving pitch; atempo supports 0.5x–2.0x.
