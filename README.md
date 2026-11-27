@@ -15,15 +15,13 @@ The worker currently creates a narrated motion-graphics explainer from a determi
 
 OpenMontage is agent-first: a coding assistant orchestrates its pipelines and tools. It is not a standalone HTTP rendering service. Its main repository is AGPL-3.0. This worker uses compatible open-source building blocks (Piper, FFmpeg, and programmatic composition) behind a separate service boundary. A future OpenMontage integration requires a dedicated orchestrator and AGPL compliance review.
 
-## Required secrets
+## Required setup
 
-1. In the Hatchable project Setup page, add:
-   - `GITHUB_ACTIONS_TOKEN`: fine-grained GitHub PAT for this repository, with Contents: Read and write (to dispatch repository events).
-   - `VIDEO_WORKER_CALLBACK_TOKEN`: a long random shared token.
-2. In this repository Settings → Secrets and variables → Actions, add:
-   - `VIDEO_WORKER_CALLBACK_TOKEN`: the exact same shared token.
+In the Hatchable project Setup page, add:
 
-Never commit either secret.
+- `GITHUB_ACTIONS_TOKEN`: a fine-grained GitHub PAT for `engineersharifali-netizen/my-video-studio` with **Contents: Read and write** and **Actions: Read** permissions.
+
+Never commit the token. The dashboard remains private. It polls GitHub Actions for the matching job ID; no public callback endpoint or shared callback secret is required.
 
 ## Artifact delivery
 
