@@ -47,7 +47,7 @@ def make_script(topic, duration, requirements):
         ("KEY TAKEAWAY", "The reliable engineering method is simple: understand the system, verify the exact hardware and documentation, measure before changing settings, and record every commissioning decision. This is how industrial automation work remains safe, repeatable, and maintainable."),
         ("SHARIF AUTOMATION", "For more practical lessons on industrial electrical engineering, PLCs, drives, control panels, and automation systems, follow Sharif Automation. Subscribe for the next engineering walkthrough.")
     ]
-    target_words = max(90, min(700, int(duration / 60 * 115)))
+    target_words = max(90, min(1800, int(duration / 60 * 155)))
     chosen = []
     for title, text in sections:
         chosen.append((title, text))
@@ -90,13 +90,13 @@ def make_card(index, title, body, topic, width, height):
     for line in wrap(d, title, title_font, int(width*0.78))[:3]:
         d.text((width*0.09, y), line, font=title_font, fill=(238, 246, 255))
         y += int(height*0.085)
-    body_font = font(int(height*0.028))
+    body_font = font(int(height*0.022))
     y += int(height*0.025)
-    for line in wrap(d, body, body_font, int(width*0.78))[:5]:
+    for line in wrap(d, body, body_font, int(width*0.78))[:7]:
         d.text((width*0.09, y), line, font=body_font, fill=(159, 184, 208))
         y += int(height*0.045)
     d.line((width*0.09, height*0.83, width*0.91, height*0.83), fill=(40, 73, 101), width=2)
-    d.text((width*0.09, height*0.85), "INDUSTRIAL ENGINEERING  •  PRACTICAL AUTOMATION", font=font(int(height*0.018)), fill=(111, 145, 176))
+    d.text((width*0.09, height*0.85), "INDUSTRIAL AUTOMATION  •  SHARIF AUTOMATION", font=font(int(height*0.016)), fill=(111, 145, 176))
     path = ASSETS / f"scene_{index:02d}.png"
     im.save(path)
     return path
@@ -131,6 +131,14 @@ def main():
         cards.append(make_card(i, title, body, topic, width, height))
     audio_probe = subprocess.check_output(["ffprobe","-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1",str(OUT/"narration.wav")], text=True)
     audio_duration = float(audio_probe.strip())
+    # Match the requested runtime while preserving pitch; atempo supports 0.5x–2.0x.
+    tempo = max(0.5, min(2.0, audio_duration / duration))
+    if abs(tempo - 1.0) > 0.01:
+        adjusted = OUT / "narration_adjusted.wav"
+        run(["ffmpeg", "-y", "-i", str(OUT/"narration.wav"), "-filter:a", f"atempo={tempo:.4f}", str(adjusted)])
+        adjusted.replace(OUT / "narration.wav")
+        audio_probe = subprocess.check_output(["ffprobe","-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1",str(OUT/"narration.wav")], text=True)
+        audio_duration = float(audio_probe.strip())
     segment_duration = audio_duration / len(cards)
     clips = []
     for i, card in enumerate(cards, 1):
