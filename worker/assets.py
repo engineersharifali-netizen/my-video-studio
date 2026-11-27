@@ -39,6 +39,7 @@ def fetch_commons_images(topic, out_dir, limit=5):
         try:
             data = json.loads(_request(url).decode("utf-8"))
             pages = (data.get("query") or {}).get("pages") or {}
+            print("Commons search:", search_term, "returned", len(pages), "file candidates")
         except Exception as exc:
             print("Commons search unavailable for", search_term, ":", str(exc))
             continue
@@ -56,8 +57,10 @@ def fetch_commons_images(topic, out_dir, limit=5):
         if filename.endswith((".svg", ".gif", ".pdf", ".djvu", ".ogg", ".webm")):
             continue
         if not any(x.lower() in license_name.lower() for x in ALLOWED):
+            print("Skipping unverified license:", page.get("title"), repr(license_name))
             continue
         image_url = info.get("thumburl") or info.get("url")
+        print("Commons candidate:", page.get("title"), "mime=", mime, "license=", license_name, "url=", bool(image_url))
         if not image_url:
             continue
         try:
