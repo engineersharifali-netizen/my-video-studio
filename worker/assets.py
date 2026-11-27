@@ -29,7 +29,7 @@ def fetch_commons_images(topic, out_dir, limit=5):
         "action": "query", "format": "json", "generator": "search",
         "gsrsearch": query + " industrial", "gsrnamespace": 6,
         "gsrlimit": max(8, limit * 3),
-        "prop": "imageinfo", "iiprop": "url|extmetadata",
+        "prop": "imageinfo", "iiprop": "url|extmetadata|mime",
         "iiurlwidth": 1600
     }
     url = API + "?" + urllib.parse.urlencode(params)
