@@ -32,20 +32,28 @@ def fetch_commons_images(topic, out_dir, limit=5):
         "prop": "imageinfo", "iiprop": "url|extmetadata|mime",
         "iiurlwidth": 1600
     }
-    url = API + "?" + urllib.parse.urlencode(params)
-    try:
-        data = json.loads(_request(url).decode("utf-8"))
-    except Exception as exc:
-        print("Commons search unavailable; using designed graphics only:", str(exc))
-        return []
-    pages = (data.get("query") or {}).get("pages") or {}
+    pages = {}
+    for search_term in (query + " industrial", "industrial factory machinery", "electric motor industrial plant"):
+        params["gsrsearch"] = search_term
+        url = API + "?" + urllib.parse.urlencode(params)
+        try:
+            data = json.loads(_request(url).decode("utf-8"))
+            pages = (data.get("query") or {}).get("pages") or {}
+        except Exception as exc:
+            print("Commons search unavailable for", search_term, ":", str(exc))
+            continue
+        if pages:
+            break
     results, credits = [], []
     for page in sorted(pages.values(), key=lambda p: p.get("index", 9999)):
         info = (page.get("imageinfo") or [{}])[0]
         meta = info.get("extmetadata") or {}
         mime = info.get("mime", "")
+        filename = page.get("title", "").lower()
         license_name = (meta.get("LicenseShortName") or {}).get("value", "")
-        if not mime.startswith("image/") or mime in ("image/svg+xml", "image/gif"):
+        if mime and (not mime.startswith("image/") or mime in ("image/svg+xml", "image/gif")):
+            continue
+        if filename.endswith((".svg", ".gif", ".pdf", ".djvu", ".ogg", ".webm")):
             continue
         if not any(x.lower() in license_name.lower() for x in ALLOWED):
             continue
