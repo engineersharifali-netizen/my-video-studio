@@ -85,16 +85,16 @@ def make_card(index, title, body, topic, width, height):
     d.rounded_rectangle((width*0.09, height*0.12, width*0.25, height*0.15), radius=10, fill=(37, 148, 220))
     d.text((width*0.09, height*0.19), "SHARIF AUTOMATION", font=font(int(height*0.027), True), fill=(102, 190, 255))
     d.text((width*0.09, height*0.28), f"{index:02d} / 07", font=font(int(height*0.022)), fill=(126, 154, 183))
-    title_font = font(int(height*0.065), True)
+    title_font = font(int(height*0.045), True)
     y = int(height*0.37)
     for line in wrap(d, title, title_font, int(width*0.78))[:3]:
         d.text((width*0.09, y), line, font=title_font, fill=(238, 246, 255))
-        y += int(height*0.085)
-    body_font = font(int(height*0.022))
+        y += int(height*0.065)
+    body_font = font(int(height*0.018))
     y += int(height*0.025)
-    for line in wrap(d, body, body_font, int(width*0.78))[:7]:
+    for line in wrap(d, body, body_font, int(width*0.78))[:6]:
         d.text((width*0.09, y), line, font=body_font, fill=(159, 184, 208))
-        y += int(height*0.045)
+        y += int(height*0.035)
     d.line((width*0.09, height*0.83, width*0.91, height*0.83), fill=(40, 73, 101), width=2)
     d.text((width*0.09, height*0.85), "INDUSTRIAL AUTOMATION  •  SHARIF AUTOMATION", font=font(int(height*0.016)), fill=(111, 145, 176))
     path = ASSETS / f"scene_{index:02d}.png"
