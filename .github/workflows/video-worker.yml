@@ -52,6 +52,12 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: sharif-automation-video-${{ github.run_id }}
-          path: output/final.mp4
-          if-no-files-found: error
+          path: |
+            output/final.mp4
+            output/script.txt
+            output/narration.wav
+            output/job.json
+            output/render_report.json
+            output/scenes/attribution.json
+          if-no-files-found: warn
           retention-days: 7
