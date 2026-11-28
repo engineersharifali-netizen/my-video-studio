@@ -2,6 +2,8 @@ name: Sharif Automation Cloud Video Worker
 run-name: "Sharif Automation job #${{ github.event.client_payload.job_id || 'manual' }}"
 
 on:
+  pull_request:
+    branches: [main]
   repository_dispatch:
     types: [video_job]
   workflow_dispatch:
