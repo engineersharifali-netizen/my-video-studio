@@ -58,3 +58,6 @@ Output: `output/local/final.mp4`, `job.json`, `narration.txt`, `narration.wav`, 
 - Persian TTS requires a suitable local Piper voice. If not configured, the system must stop explicitly; no silent language substitution.
 - This worker is not yet connected to the cloud dashboard queue. Secure outbound polling and authenticated artifact upload are the next integration step.
 - Publishing remains manual.
+
+
+CI note: Pull requests run the worker contract tests only; they do not start a video render.
