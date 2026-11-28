@@ -41,6 +41,9 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install pillow piper-tts
 
+      - name: Test production pipeline contract
+        run: python -m unittest discover -s tests -v
+
       - name: Render video
         env:
           JOB_PAYLOAD: ${{ toJSON(github.event.client_payload) }}
