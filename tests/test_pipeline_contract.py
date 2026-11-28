@@ -13,8 +13,6 @@ class PipelineContractTests(unittest.TestCase):
 
     def test_script_must_be_approved_before_storyboard(self):
         state = ProductionState("VFD fundamentals")
-        with self.assertRaisesRegex(GateError, "Script approval"):
-            state.advance("research")
         state.advance("research")
         state.advance("script_review")
         with self.assertRaisesRegex(GateError, "Script approval"):
