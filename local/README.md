@@ -41,14 +41,16 @@ Styles: industrial, educational, cinematic, documentary, social.
 
 Outputs are saved in output/jobs/<job-id>/ by the Studio UI, or output/local/ when the CLI default is used. The folder contains final.mp4, narration.wav, narration.txt, captions.srt, scene images, job.json, license attribution and render_report.json.
 
-## Cloud queue mode
+## Private cloud queue mode
 
-The local Studio can poll the private Hatchable queue over outbound HTTPS. To enable it:
-1. Configure the LOCAL_WORKER_TOKEN secret in the Hatchable project's Setup page.
-2. Paste the same token into the local .env file when setup-existing.ps1 prompts.
-3. Keep the local Studio running while cloud jobs are expected.
+The Hatchable dashboard remains private. It writes jobs to the private GitHub repository using the existing GITHUB_ACTIONS_TOKEN secret. The Windows Studio polls the private repository over outbound HTTPS and claims queued jobs by updating each queue file with its current GitHub SHA.
 
-No inbound port forwarding is used. If the PC is off, the local worker cannot render queued cloud jobs. Local-only job creation works without the cloud token.
+To enable it:
+1. Use the same fine-grained GitHub token configured in Hatchable Setup (Contents read/write for this repository).
+2. Paste that token into the local .env file when setup-existing.ps1 prompts.
+3. Keep the Windows Studio running while cloud jobs are expected.
+
+No inbound port forwarding and no public Hatchable endpoint are required. If the PC is off, jobs remain queued. Local-only job creation works without the token.
 
 ## Important limitations
 
