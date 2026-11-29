@@ -271,6 +271,7 @@ def report_cloud_completion(ok, report=None, error=None):
         "progress": 100 if ok else 0,
         "result_url": local_url + "/api/jobs/" + str(job_id) + "/video" if ok else None,
         "error": str(error or "")[:1500],
+        "claim_token": None,
         "report": report or {},
         "completed_at": time.strftime("%Y-%m-%dT%H:%M:%S")
     }
