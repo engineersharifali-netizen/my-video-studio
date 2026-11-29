@@ -1,63 +1,59 @@
-# Sharif Automation — Hybrid Multi-Agent Video Worker
+# Sharif Automation — Hybrid Multi-Agent Video Studio
 
-The cloud dashboard remains the private intake/status interface. This Windows worker runs the AI agents and video rendering locally.
+This repository contains the local Windows production engine and the cloud queue connector for Sharif Automation.
 
-## Agent workflow
-1. Research Agent — research brief, claims, uncertainty flags and suggested sources.
-2. Script Agent — title, hook, narration and 6–12 scene plan.
-3. Director Agent — visual bible, continuity and shot notes.
-4. Asset Agent — existing Wikimedia Commons helper, permissive/public-domain license filtering and attribution metadata.
-5. Voice Agent — local Piper TTS.
-6. Render Agent — Pillow + FFmpeg MP4 render.
-7. QA — FFprobe report.
+## What the current local engine does
 
-## Zero-paid-API design
-- Ollama runs the language model locally.
-- Piper runs narration locally.
-- Pillow and FFmpeg render locally.
-- Wikimedia Commons is accessed directly; the existing helper filters licenses and records attribution.
-- No paid API key is required.
+1. Research Agent — creates a structured research brief, confidence labels and uncertainty flags.
+2. Script Agent — writes narration and a 6–10 scene plan.
+3. Director Agent — defines the visual bible, camera language and continuity notes.
+4. Editorial QA Agent — checks internal consistency and flags unsupported claims. This is an AI review, not external fact verification.
+5. Asset Agent — searches Wikimedia Commons for scene-specific photos, rejects non-commercial license classes and records attribution.
+6. Voice Agent — generates narration with local Piper TTS.
+7. Render Agent — creates animated scenes with Pillow and FFmpeg, including camera movement, audio and SRT captions.
+8. QA Agent — uses FFprobe to verify that the final MP4 has video, audio, valid dimensions and non-zero duration.
 
-## Windows prerequisites
-- Python 3.11+
-- Ollama for Windows
-- FFmpeg and FFprobe in PATH
-- A Piper ONNX voice model downloaded locally
+## Hardware-aware configuration
 
-Pull a local language model:
-```powershell
-ollama pull qwen2.5:7b
-```
+The target Windows PC is Intel Core i5-1235U, 16 GB RAM and Intel Iris Xe integrated graphics. The default language model is the already-installed qwen2.5:3b. The system deliberately does not download Qwen 7B or attempt GPU-only video models on this machine.
 
-Install Python packages:
-```powershell
-py -3.11 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r local\requirements.txt
-```
+The current zero-paid-API visual engine is licensed photographic assets plus animated motion graphics. It does not claim to generate photorealistic AI video clips. Wan/ComfyUI video generation is not enabled on this hardware.
 
-Configure a local Piper voice:
-```powershell
-$env:OLLAMA_MODEL="qwen2.5:7b"
-$env:PIPER_MODEL="C:\Models\piper\en_US-lessac-medium.onnx"
-$env:PIPER_CONFIG="C:\Models\piper\en_US-lessac-medium.onnx.json"
-```
+## Setup on the existing Windows PC
 
-Run from the repository root:
-```powershell
-python local\worker.py --topic "How a VFD controls pump pressure" --style industrial --language English --duration 180
-```
+Run PowerShell from the repository root:
 
-Styles: industrial, cinematic, educational, documentary, social, custom.
+~~~powershell
+Set-ExecutionPolicy -Scope Process Bypass
+.\local\setup-existing.ps1
+.\local\launch-studio.ps1
+~~~
 
-Output: `output/local/final.mp4`, `job.json`, `narration.txt`, `narration.wav`, `render_report.json`, scene images and attribution metadata.
+Open http://127.0.0.1:8766. The setup script reuses installed Python, Ollama and FFmpeg, installs the Python dependencies, and downloads the English Piper voice only if missing.
 
-## Limitations of this first increment
-- This worker uses a local text model, motion graphics and licensed photographic atmosphere. It does not yet synthesize photorealistic AI video clips.
-- Speed and model quality depend on CPU/GPU/RAM. Qwen 7B may need a smaller model on low-memory PCs.
-- Persian TTS requires a suitable local Piper voice. If not configured, the system must stop explicitly; no silent language substitution.
-- This worker is not yet connected to the cloud dashboard queue. Secure outbound polling and authenticated artifact upload are the next integration step.
-- Publishing remains manual.
+## Manual CLI
 
+~~~powershell
+.\.venv\Scripts\python.exe local\worker.py --topic "How a VFD controls an induction motor" --style industrial --language English --duration 180 --format long
+~~~
 
-CI note: Pull requests run the worker contract tests only; they do not start a video render.
+Styles: industrial, educational, cinematic, documentary, social.
+
+Outputs are saved in output/jobs/<job-id>/ by the Studio UI, or output/local/ when the CLI default is used. The folder contains final.mp4, narration.wav, narration.txt, captions.srt, scene images, job.json, license attribution and render_report.json.
+
+## Cloud queue mode
+
+The local Studio can poll the private Hatchable queue over outbound HTTPS. To enable it:
+1. Configure the LOCAL_WORKER_TOKEN secret in the Hatchable project's Setup page.
+2. Paste the same token into the local .env file when setup-existing.ps1 prompts.
+3. Keep the local Studio running while cloud jobs are expected.
+
+No inbound port forwarding is used. If the PC is off, the local worker cannot render queued cloud jobs. Local-only job creation works without the cloud token.
+
+## Important limitations
+
+- The worker generates English narration by default. Persian requires a matching local Piper voice model and must be configured separately.
+- Wikimedia Commons photos are atmospheric context only. They are never used as technical diagrams or proof of a wiring arrangement.
+- The AI research agent does not have a verified live web-search connector in this local runtime. Source URLs suggested by the model are leads, not confirmed citations.
+- Engineering-critical details (terminal layouts, parameters, ratings, protection settings and wiring) require manufacturer manuals and human review.
+- Publishing remains manual. The Studio generates and previews the MP4; it does not auto-publish to social networks.
