@@ -31,7 +31,7 @@ Set-ExecutionPolicy -Scope Process Bypass
 
 Open http://127.0.0.1:8766. The setup script reuses installed Python 3.11, Ollama and FFmpeg, installs the Python dependencies, and downloads the English Piper voice only if missing.
 
-The setup script asks for the same fine-grained GitHub token already configured in the private Hatchable project's GITHUB_ACTIONS_TOKEN secret. This token also derives the AES-GCM queue encryption key. The token needs Contents read/write permission for this repository. It is stored only in the local .env file, which is gitignored. Queue payloads are encrypted before being committed; do not commit the token or .env file.
+The setup script asks for the same fine-grained GitHub token already configured in the private Hatchable project's GITHUB_ACTIONS_TOKEN secret. This token also derives the AES-GCM queue encryption key. It can optionally register a Windows Task Scheduler job to start the worker automatically at sign-in. The token needs Contents read/write permission for this repository. It is stored only in the local .env file, which is gitignored. Queue payloads are encrypted before being committed; do not commit the token or .env file.
 
 ## Job flow
 
@@ -42,7 +42,7 @@ The setup script asks for the same fine-grained GitHub token already configured 
 5. The dashboard synchronizes the queue state. The final video is served from the local Studio at 127.0.0.1:8766.
 6. Review and publish manually.
 
-The PC and Studio must be running to process queued jobs. If the PC is off, jobs remain queued.
+The PC and Studio must be running to process queued jobs. If the optional startup task is installed, the worker starts at Windows sign-in. If the PC is off, jobs remain queued.
 
 ## Local-only mode
 
