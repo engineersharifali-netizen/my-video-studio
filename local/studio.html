@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sharif Automation Video Studio</title>
+<style>
+:root{color-scheme:dark;--bg:#080e16;--panel:#101b28;--line:#24384a;--text:#edf4fa;--muted:#9bb0c2;--blue:#49b4ec;--green:#41c99a}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 15% 0%,#12304a 0,transparent 38%),var(--bg);color:var(--text);font:15px/1.65 Segoe UI,Tahoma,sans-serif}
+main{max-width:1180px;margin:auto;padding:28px 18px 60px}.top{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:26px}.brand{font-size:22px;font-weight:800;letter-spacing:.04em}.brand span{color:var(--blue)}.sub{color:var(--muted);font-size:13px}
+.grid{display:grid;grid-template-columns:minmax(280px,390px) 1fr;gap:18px}.panel{background:linear-gradient(150deg,#122131,#0d1722);border:1px solid var(--line);border-radius:16px;padding:20px;box-shadow:0 14px 40px #0004}
+h2{font-size:17px;margin:0 0 15px}.field{margin:12px 0}.field label{display:block;color:#b8cad9;font-size:13px;margin-bottom:6px}input,select,textarea{width:100%;background:#09131e;border:1px solid #2b4257;border-radius:9px;padding:11px;color:var(--text);font:inherit;outline:none}textarea{min-height:86px;resize:vertical}input:focus,select:focus,textarea:focus{border-color:var(--blue)}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}.btn{border:0;border-radius:9px;padding:11px 16px;font:inherit;font-weight:700;cursor:pointer}.primary{background:linear-gradient(110deg,#1888c4,#35b6e9);color:#03111b;width:100%;margin-top:12px}.secondary{background:#1b3042;color:#d9e9f5}.btn:disabled{opacity:.55;cursor:wait}
+.health{display:flex;flex-wrap:wrap;gap:7px;margin:12px 0 18px}.pill{font-size:11px;border:1px solid var(--line);border-radius:30px;padding:4px 9px;color:var(--muted)}.pill.ok{border-color:#286b58;color:#7ce1bc}.pill.bad{border-color:#75433e;color:#ffaaa0}
+.joblist{display:grid;gap:10px}.job{border:1px solid var(--line);border-radius:11px;padding:13px;background:#0b1621;cursor:pointer}.job.active{border-color:var(--blue)}.jobtitle{font-weight:700}.jobmeta{color:var(--muted);font-size:12px}.bar{height:6px;background:#233747;border-radius:10px;overflow:hidden;margin-top:8px}.bar i{display:block;height:100%;background:linear-gradient(90deg,#168ac5,#4ad4ad);width:0;transition:width .3s}
+.preview{margin-top:16px}.preview video{width:100%;max-height:560px;background:#000;border-radius:12px}.empty{color:var(--muted);padding:22px;text-align:center;border:1px dashed var(--line);border-radius:12px}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.log{white-space:pre-wrap;direction:ltr;text-align:left;background:#07111a;border:1px solid var(--line);padding:10px;border-radius:9px;max-height:190px;overflow:auto;color:#b8c9d8;font:11px/1.5 Consolas,monospace}
+.note{font-size:12px;color:var(--muted);margin-top:12px}.statusline{display:flex;justify-content:space-between;gap:10px;align-items:center}.green{color:var(--green)}
+@media(max-width:850px){.grid{grid-template-columns:1fr}.top{align-items:flex-start;flex-direction:column}}
+</style></head>
+<body><main>
+<header class="top"><div><div class="brand">SHARIF <span>AUTOMATION</span> / VIDEO STUDIO</div><div class="sub">Local multi-agent production · Ollama · Piper · FFmpeg</div></div><div id="health" class="health"><span class="pill">در حال بررسی سیستم...</span></div></header>
+<div class="grid">
+<section class="panel">
+<h2>ساخت ویدیوی جدید</h2>
+<form id="form">
+<div class="field"><label>موضوع ویدیو</label><input id="topic" required minlength="3" placeholder="How a VFD controls an induction motor"></div>
+<div class="row">
+<div class="field"><label>سبک تولید</label><select id="style"><option value="industrial">Industrial / Engineering</option><option value="educational">Educational Motion Graphics</option><option value="cinematic">Cinematic Documentary</option><option value="documentary">Documentary</option><option value="social">Short-form Social</option></select></div>
+<div class="field"><label>فرمت تصویر</label><select id="format"><option value="long">16:9 · YouTube</option><option value="short">9:16 · Shorts</option></select></div>
+</div>
+<div class="row">
+<div class="field"><label>مدت هدف (ثانیه)</label><input id="duration" type="number" min="20" max="900" value="180"></div>
+<div class="field"><label>زبان نریشن</label><select id="language"><option>English</option><option>Persian</option></select></div>
+</div>
+<div class="field"><label>توضیحات و محدودیت‌ها</label><textarea id="brief" placeholder="Technical accuracy, target audience, equipment model, source material..."></textarea></div>
+<button class="btn primary" id="submit" type="submit">شروع تولید خودکار</button>
+<div class="note">فرآیند شامل Research، Script، Director، Editorial QA، Asset، Voice، Render و FFprobe QA است. انتشار شبکه‌های اجتماعی دستی باقی می‌ماند.</div>
+</form>
+</section>
+<section class="panel">
+<div class="statusline"><h2>وضعیت تولید</h2><button class="btn secondary" id="refresh">به‌روزرسانی</button></div>
+<div id="selected"><div class="empty">یک پروژه بساز یا از فهرست انتخاب کن.</div></div>
+<div class="preview" id="preview"></div>
+</section>
+</div>
+<section class="panel" style="margin-top:18px">
+<div class="statusline"><h2>پروژه‌ها</h2><span class="sub" id="count">0 پروژه</span></div>
+<div class="joblist" id="jobs"><div class="empty">هنوز پروژه‌ای وجود ندارد.</div></div>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);let selected=null;let poll=null;
+async function api(path,opts={}){const r=await fetch(path,opts);const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.detail||d.error||"Request failed");return d}
+async function health(){try{const h=await api("/api/health");const items=[["Ollama",h.ollama],["Qwen 2.5 3B",h.qwen_3b],["FFmpeg",h.ffmpeg&&h.ffprobe],["Piper",h.piper&&h.piper_voice],["Cloud Queue",h.cloud_queue]];$("health").innerHTML=items.map(([n,v])=>'<span class="pill '+(v?"ok":"bad")+'">'+n+": "+(v?"OK":"Not ready")+"</span>").join("");}catch(e){$("health").innerHTML='<span class="pill bad">API unavailable</span>'}}
+async function loadJobs(){try{const d=await api("/api/jobs");const jobs=d.jobs||[];$("count").textContent=jobs.length+" پروژه";$("jobs").innerHTML=jobs.length?jobs.map(j=>'<div class="job '+(selected===j.id?"active":"")+'" data-id="'+j.id+'"><div class="jobtitle">'+esc(j.topic||j.id)+'</div><div class="jobmeta">'+esc(j.id)+' · '+esc(j.status?.stage||"queued")+' · '+(j.video_ready?"MP4 آماده":"در حال تولید")+'</div><div class="bar"><i style="width:'+(j.status?.progress||0)+'%"></i></div></div>').join(""):'<div class="empty">هنوز پروژه‌ای وجود ندارد.</div>';$("jobs").querySelectorAll(".job").forEach(el=>el.onclick=()=>selectJob(el.dataset.id));}catch(e){$("jobs").textContent=e.message}}
+function esc(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+async function selectJob(id){selected=id;await refreshSelected()}
+async function refreshSelected(){if(!selected)return;try{const d=await api("/api/jobs/"+encodeURIComponent(selected));const s=d.status||{};$("selected").innerHTML='<div class="statusline"><strong>'+esc(d.job?.script?.title||d.job?.topic||d.id)+'</strong><span class="green">'+esc(s.progress||0)+'%</span></div><p class="sub">'+esc(s.stage||"")+' — '+esc(s.message||"")+'</p><div class="bar"><i style="width:'+(s.progress||0)+'%"></i></div><p class="note">Job ID: '+esc(d.id)+'</p><div class="log">'+esc(d.log||"منتظر گزارش عامل‌ها...")+'</div>';$("preview").innerHTML=d.video_ready?'<h2 style="margin-top:18px">پیش‌نمایش ویدیوی نهایی</h2><video controls playsinline src="/api/jobs/'+encodeURIComponent(selected)+'/video"></video><div class="actions"><a class="btn primary" style="text-decoration:none;text-align:center" href="/api/jobs/'+encodeURIComponent(selected)+'/download">دریافت MP4</a><a class="btn secondary" style="text-decoration:none" href="/api/jobs/'+encodeURIComponent(selected)+'/captions">دریافت زیرنویس SRT</a></div>':'<div class="empty">ویدیو پس از تکمیل Render و عبور از FFprobe QA اینجا نمایش داده می‌شود.</div>';await loadJobs();}catch(e){$("selected").textContent=e.message}}
+$("form").onsubmit=async e=>{e.preventDefault();$("submit").disabled=true;$("submit").textContent="در حال ثبت...";try{const payload={topic:$("topic").value,style:$("style").value,format:$("format").value,duration:Number($("duration").value),language:$("language").value,brief:$("brief").value};const d=await api("/api/jobs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});selected=d.id;await loadJobs();await refreshSelected();if(poll)clearInterval(poll);poll=setInterval(refreshSelected,4000);}catch(err){alert(err.message)}finally{$("submit").disabled=false;$("submit").textContent="شروع تولید خودکار"}};
+$("refresh").onclick=()=>{loadJobs();refreshSelected()};health();loadJobs();setInterval(()=>{health();loadJobs();if(selected)refreshSelected()},12000);
+</script></body></html>

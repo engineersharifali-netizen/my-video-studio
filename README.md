@@ -1,33 +1,60 @@
-# Sharif Automation Cloud Video Worker
+# Sharif Automation Multi-Agent Video Studio
 
-A GitHub Actions-hosted, open-source rendering worker for the Sharif Automation Video Agent.
+A private-cloud intake dashboard with a Windows local-first multi-agent video production worker.
 
-## Current engine
+## Architecture
 
-- Piper TTS (offline English narration; no paid TTS API)
-- Pillow (brand-safe motion-graphics composition)
-- Wikimedia Commons retrieval (license-filtered industrial photo b-roll with per-asset attribution metadata)
-- FFmpeg (video encoding and audio muxing)
-- GitHub Actions (ephemeral cloud runner; no rendering on the user's PC)
+- Hatchable dashboard: creates jobs and reads their status; it remains private.
+- Private GitHub repository: acts as the job queue through the Contents API.
+- Windows Studio: polls the private queue over outbound HTTPS; no inbound port forwarding or public desktop endpoint is required.
+- Local agents: Ollama Qwen 2.5 3B for research, script, direction and editorial QA.
+- Voice: Piper TTS running locally.
+- Visuals: scene-specific Wikimedia Commons photos with permissive/public-domain license filtering and attribution metadata.
+- Render: Pillow + FFmpeg for animated stills, camera movement, scene composition, narration and SRT captions.
+- Final QA: FFprobe verifies the MP4 streams, duration and dimensions before marking it ready for review.
 
-The worker currently creates a narrated motion-graphics explainer from a deterministic engineering-safe script template. It now attempts to retrieve reusable industrial photography from Wikimedia Commons, filters for permissive/public-domain license labels, and writes `output/scenes/attribution.json` with source and license metadata. Retrieved photos are atmospheric backgrounds only; they are not treated as wiring diagrams or technical evidence. It does **not** generate cinematic AI footage or model-specific wiring diagrams. It intentionally avoids inventing terminal names, parameter values, ratings, or electrical connections.
+## Important hardware decision
 
-## Why OpenMontage is not embedded as a runtime API
+The target PC is Intel Core i5-1235U, 16 GB RAM and Intel Iris Xe integrated graphics. The system uses Qwen 2.5 3B and does not attempt to run GPU-heavy Wan/ComfyUI video generation on this hardware.
 
-OpenMontage is agent-first: a coding assistant orchestrates its pipelines and tools. It is not a standalone HTTP rendering service. Its main repository is AGPL-3.0. This worker uses compatible open-source building blocks (Piper, FFmpeg, and programmatic composition) behind a separate service boundary. A future OpenMontage integration requires a dedicated orchestrator and AGPL compliance review.
+The current no-paid-API visual pipeline creates cinematic-style motion from licensed still photography and motion graphics. It does **not** generate photorealistic AI video clips. Engineering-critical diagrams must be source-grounded and reviewed; stock photos are never used as wiring or terminal evidence.
 
-## Required setup
+## Windows setup
 
-In the Hatchable project Setup page, add:
+From the repository root, run PowerShell:
 
-- `GITHUB_ACTIONS_TOKEN`: a fine-grained GitHub PAT for `engineersharifali-netizen/my-video-studio` with **Contents: Read and write** and **Actions: Read** permissions.
+~~~powershell
+Set-ExecutionPolicy -Scope Process Bypass
+.\local\setup-existing.ps1
+.\local\launch-studio.ps1
+~~~
 
-Never commit the token. The dashboard remains private. It polls GitHub Actions for the matching job ID; no public callback endpoint or shared callback secret is required.
+Open http://127.0.0.1:8766. The setup script reuses installed Python 3.11, Ollama and FFmpeg, installs the Python dependencies, and downloads the English Piper voice only if missing.
 
-## Artifact delivery
+The setup script asks for the same fine-grained GitHub token already configured in the private Hatchable project's GITHUB_ACTIONS_TOKEN secret. The token needs Contents read/write permission for this repository. It is stored only in the local .env file, which is gitignored.
 
-Each successful run uploads `output/final.mp4` as a GitHub Actions artifact for 7 days. The dashboard links to the workflow run so the MP4 can be downloaded from its Artifacts section.
+## Job flow
 
-## Known limitation
+1. Create a job in the private Hatchable dashboard.
+2. Hatchable writes queue/jobs/<id>.json to the private repository.
+3. The Windows Studio claims the job and runs the local agent graph.
+4. Progress and the final review link are written back to the same queue file.
+5. The dashboard synchronizes the queue state. The final video is served from the local Studio at 127.0.0.1:8766.
+6. Review and publish manually.
 
-The first zero-key release supports English narration only. Persian TTS is rejected explicitly rather than silently substituted. Cloud rendering uses GitHub-hosted runner quotas and is not an unlimited free compute service.
+The PC and Studio must be running to process queued jobs. If the PC is off, jobs remain queued.
+
+## Local-only mode
+
+The Studio can also create and render jobs directly from its local interface without a GitHub token. Only cloud dashboard queue synchronization requires the token.
+
+## Test suite
+
+GitHub Actions runs the unit and renderer smoke tests on pull requests. The test suite covers agent payload validation, local UI imports, scene image generation, FFmpeg zoompan rendering and the private queue helper contract.
+
+## Current limitations
+
+- Research is model-assisted but does not have a verified live web-search connector. Suggested sources are leads, not verified citations.
+- The default Piper voice is English. Persian requires a separately installed compatible Piper voice model.
+- The current visual engine uses licensed photography and motion graphics; generative cinematic video is not available on this PC without additional GPU/cloud compute.
+- Automatic social publishing is intentionally not enabled.
