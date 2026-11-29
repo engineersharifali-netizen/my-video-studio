@@ -40,7 +40,7 @@ def load_dotenv():
         if not line or line.startswith("#") or "=" not in line:
             continue
         key, value = line.split("=", 1)
-        key, value = key.strip(), value.strip().strip('"').strip("'")
+        key, value = key.strip().lstrip("\ufeff"), value.strip().strip('"').strip("'")
         if key and key not in os.environ:
             os.environ[key] = value
 
