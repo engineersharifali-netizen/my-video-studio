@@ -55,4 +55,8 @@ if ($token) {
   Write-Host "Private cloud queue polling is disabled. Local video generation still works."
 }
 Write-Host ""
+$autoStart = Read-Host "Register Video Studio to start automatically at Windows sign-in? (Y/N)"
+if ($autoStart -match "^[Yy]$") {
+  & (Join-Path $PSScriptRoot "install-startup-task.ps1")
+}
 Write-Host "Setup complete. Run local\launch-studio.ps1 to open the video studio."
