@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 from local import worker
+from local.github_queue import get_token, update_queue_job
 
 
 class LocalWorkerTests(unittest.TestCase):
@@ -38,6 +39,26 @@ class LocalWorkerTests(unittest.TestCase):
             saved = json.loads((Path(tmp) / "status.json").read_text(encoding="utf-8"))
             self.assertEqual(saved["stage"], "test")
             self.assertEqual(record["progress"], 50)
+
+
+    def test_github_queue_helper_is_loaded_without_remote_calls(self):
+        self.assertTrue(callable(update_queue_job))
+
+    def test_queue_update_requires_claim_token(self):
+        self.assertFalse(update_queue_job("123", "", {"stage": "test"}))
+
+    def test_scene_card_renders_a_real_image_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            worker.set_output_dir(tmp)
+            path = worker.render_card(
+                1,
+                {"title": "Rectifier", "on_screen_text": "AC to DC conversion"},
+                "VFD operation", "educational", None, 4, 640, 360
+            )
+            self.assertTrue(Path(path).exists())
+            from PIL import Image
+            with Image.open(path) as image:
+                self.assertEqual(image.size, (640, 360))
 
     def test_studio_server_imports_and_exposes_health_route(self):
         from local.studio_server import app
