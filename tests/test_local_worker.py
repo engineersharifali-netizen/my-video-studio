@@ -60,6 +60,31 @@ class LocalWorkerTests(unittest.TestCase):
             with Image.open(path) as image:
                 self.assertEqual(image.size, (640, 360))
 
+
+    def test_ffmpeg_zoompan_expression_produces_mp4(self):
+        import shutil
+        import subprocess
+        if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+            self.skipTest("FFmpeg is not installed in this environment.")
+        with tempfile.TemporaryDirectory() as tmp:
+            worker.set_output_dir(tmp)
+            card = worker.render_card(
+                1, {"title": "Motion test", "on_screen_text": "Zoom pan"},
+                "Test", "cinematic", None, 1, 640, 360
+            )
+            output = Path(tmp) / "smoke.mp4"
+            vf = "zoompan=z='max(1.075-0.00045*on,1.0)':d=30:s=640x360:fps=30,format=yuv420p"
+            subprocess.run([
+                "ffmpeg", "-y", "-loop", "1", "-i", str(card), "-vf", vf,
+                "-t", "1", "-an", "-c:v", "libx264", "-preset", "ultrafast",
+                "-pix_fmt", "yuv420p", str(output)
+            ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            probe = subprocess.check_output([
+                "ffprobe", "-v", "error", "-show_entries", "format=duration",
+                "-of", "default=noprint_wrappers=1:nokey=1", str(output)
+            ], text=True)
+            self.assertGreater(float(probe.strip()), 0.5)
+
     def test_studio_server_imports_and_exposes_health_route(self):
         from local.studio_server import app
         paths = {route.path for route in app.routes}
