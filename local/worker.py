@@ -1,117 +1,435 @@
 from __future__ import annotations
-import argparse, json, os, re, shutil, subprocess, time, urllib.request
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+import urllib.request
 from pathlib import Path
+
 from PIL import Image, ImageDraw, ImageFont, ImageEnhance, ImageFilter
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "worker"))
+
 OUT = ROOT / "output" / "local"
 SCENES = OUT / "scenes"
+STATUS_FILE = OUT / "status.json"
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
-OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "qwen2.5:7b")
+OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "qwen2.5:3b")
 PIPER_MODEL = os.environ.get("PIPER_MODEL", "")
 PIPER_CONFIG = os.environ.get("PIPER_CONFIG", "")
 WIDTH, HEIGHT, FPS = 1920, 1080, 30
+CURRENT_JOB = {}
+
 STYLES = {
- "industrial": "Photorealistic industrial atmosphere, engineering-safe, never invent wiring, terminals, parameters, ratings or safety procedures.",
- "cinematic": "Cinematic visual storytelling, dramatic plausible lighting, varied shot scale and camera movement, strong visual progression.",
- "educational": "Clear visual teaching, one concept per scene, simple diagrams and concise readable labels.",
- "documentary": "Evidence-led documentary pacing, neutral tone, distinguish verified facts from interpretation.",
- "social": "Fast hook, concise narration, strong scene changes, vertical-first framing.",
- "custom": "Follow the production brief while preserving factual accuracy and visual continuity."
+    "industrial": "Professional industrial engineering explainer. Technical accuracy is mandatory. Never invent wiring, terminals, parameters, ratings or safety procedures.",
+    "cinematic": "Cinematic documentary storytelling, atmospheric photography, varied shot scale, restrained text, deliberate camera movement and visual progression.",
+    "educational": "Clear educational visual teaching, one concept per scene, diagrams and concise readable labels.",
+    "documentary": "Evidence-led documentary pacing, strong visual storytelling, neutral narration, distinguish verified facts from interpretation.",
+    "social": "Vertical-first concise storytelling, immediate hook, short scenes and high visual clarity.",
+    "custom": "Follow the supplied production brief while preserving factual accuracy and visual continuity."
 }
+
+def set_output_dir(path):
+    global OUT, SCENES, STATUS_FILE
+    OUT = Path(path).resolve()
+    SCENES = OUT / "scenes"
+    STATUS_FILE = OUT / "status.json"
+    OUT.mkdir(parents=True, exist_ok=True)
+    SCENES.mkdir(parents=True, exist_ok=True)
+
+def write_status(stage, message, progress, extra=None):
+    record = {
+        "stage": stage,
+        "message": message,
+        "progress": max(0, min(100, int(progress))),
+        "updated_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "extra": extra or {}
+    }
+    OUT.mkdir(parents=True, exist_ok=True)
+    STATUS_FILE.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
+    print("[STATUS]", stage, "-", message, flush=True)
+    cloud_job_id = os.environ.get("CLOUD_JOB_ID")
+    claim_token = os.environ.get("CLOUD_CLAIM_TOKEN")
+    worker_token = os.environ.get("LOCAL_WORKER_TOKEN")
+    cloud_api = os.environ.get("SHARIF_CLOUD_API", "https://sharif-automation.hatchable.site/api").rstrip("/")
+    if cloud_job_id and claim_token and worker_token:
+        try:
+            body = json.dumps({
+                "job_id": int(cloud_job_id), "claim_token": claim_token,
+                "stage": stage, "note": message, "progress": record["progress"]
+            }).encode("utf-8")
+            req = urllib.request.Request(
+                cloud_api + "/worker/progress", data=body, method="POST",
+                headers={"Content-Type": "application/json", "Authorization": "Bearer " + worker_token}
+            )
+            with urllib.request.urlopen(req, timeout=12) as response:
+                response.read()
+        except Exception as exc:
+            print("[CLOUD] Progress update unavailable:", str(exc), flush=True)
+    return record
+
 def ollama(messages):
-    body=json.dumps({"model":OLLAMA_MODEL,"messages":messages,"stream":False,"options":{"temperature":0.35}}).encode()
-    req=urllib.request.Request(OLLAMA_URL.rstrip("/")+"/api/chat",data=body,headers={"Content-Type":"application/json"})
+    body = json.dumps({
+        "model": OLLAMA_MODEL, "messages": messages, "stream": False,
+        "options": {"temperature": 0.25, "num_ctx": 8192}
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        OLLAMA_URL.rstrip("/") + "/api/chat", data=body,
+        headers={"Content-Type": "application/json"}
+    )
     try:
-        with urllib.request.urlopen(req,timeout=600) as response: return json.loads(response.read().decode())["message"]["content"]
+        with urllib.request.urlopen(req, timeout=600) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+        return payload["message"]["content"]
     except Exception as exc:
-        raise RuntimeError("Local Ollama unavailable. Install Ollama, pull qwen2.5:7b, start it, then retry. "+str(exc))
+        raise RuntimeError(
+            "Local Ollama is unavailable. Start Ollama and verify the qwen2.5:3b model. " + str(exc)
+        )
+
 def parse_json(raw):
-    raw=raw.strip()
-    fence=chr(96)*3
-    if raw.startswith(fence): raw=raw.split("\n",1)[-1].rsplit(fence,1)[0].strip()
-    a,b=raw.find("{"),raw.rfind("}")
-    if a<0 or b<=a: raise ValueError("Agent did not return valid JSON.")
-    return json.loads(raw[a:b+1])
-def run_agent(role,system,context):
-    print("[AGENT]",role)
-    return ollama([{"role":"system","content":system},{"role":"user","content":json.dumps(context,ensure_ascii=False)}])
-def build_agents(topic,style,language,duration,brief):
-    context={"topic":topic,"style":style,"style_guide":STYLES[style],"language":language,"duration_seconds":duration,"brief":brief}
-    research=run_agent("Research","Research the topic cautiously. Return key claims, uncertainty flags and suggested reputable source URLs. Never fabricate URLs or exact technical specifications. If you cannot verify something, mark it for verification.",context)
-    script_raw=run_agent("Script","Use the research brief. Return ONLY JSON with keys title, hook, narration, scenes. scenes must contain 6-12 objects with title, visual, narration_segment, on_screen_text. Natural narration in requested language, sized for requested duration. Each narration_segment must be copied verbatim from narration. No invented technical values.",{**context,"research":research})
-    script=parse_json(script_raw)
-    if not script.get("narration") or not isinstance(script.get("scenes"),list) or len(script["scenes"])<4:
-        raise ValueError("Script validation failed: narration and at least four scenes are required.")
-    direction_raw=run_agent("Director","Return ONLY JSON with visual_bible, continuity_rules, scene_notes. Provide camera, composition and movement notes for each scene. Do not change factual meaning or add technical claims.",{**context,"script":script})
-    direction=parse_json(direction_raw)
-    return {"topic":topic,"style":style,"language":language,"duration_target":duration,"research":research,"script":script,"direction":direction,"created_at":time.strftime("%Y-%m-%dT%H:%M:%S")}
-def font(size,bold=False):
-    candidates=["C:/Windows/Fonts/arialbd.ttf" if bold else "C:/Windows/Fonts/arial.ttf","C:/Windows/Fonts/segoeuib.ttf" if bold else "C:/Windows/Fonts/segoeui.ttf","/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"]
-    for p in candidates:
-        if Path(p).exists(): return ImageFont.truetype(p,size)
+    raw = str(raw or "").strip()
+    fence = chr(96) * 3
+    if raw.startswith(fence):
+        raw = raw.split("\n", 1)[-1].rsplit(fence, 1)[0].strip()
+    start, end = raw.find("{"), raw.rfind("}")
+    if start < 0 or end <= start:
+        raise ValueError("Agent did not return a JSON object.")
+    return json.loads(raw[start:end + 1])
+
+def run_agent(role, system, context):
+    print("[AGENT]", role, flush=True)
+    return ollama([
+        {"role": "system", "content": system},
+        {"role": "user", "content": json.dumps(context, ensure_ascii=False)}
+    ])
+
+def validate_script(script):
+    if not isinstance(script, dict) or not str(script.get("narration", "")).strip():
+        raise ValueError("Script validation failed: narration is missing.")
+    scenes = script.get("scenes")
+    if not isinstance(scenes, list) or not 4 <= len(scenes) <= 12:
+        raise ValueError("Script validation failed: expected 4 to 12 scenes.")
+    for index, scene in enumerate(scenes, 1):
+        if not isinstance(scene, dict):
+            raise ValueError("Scene %s is not an object." % index)
+        for field in ("title", "visual", "narration_segment", "on_screen_text"):
+            if not str(scene.get(field, "")).strip():
+                raise ValueError("Scene %s is missing %s." % (index, field))
+    return script
+
+def build_agents(topic, style, language, duration, brief):
+    context = {
+        "topic": topic, "style": style, "style_guide": STYLES[style],
+        "language": language, "duration_seconds": duration, "brief": brief
+    }
+    write_status("research", "Research Agent is preparing claims and source leads.", 8)
+    research = run_agent(
+        "Research Agent",
+        "Research cautiously from your knowledge. Return a concise evidence brief with key claims, confidence labels (high/medium/low), uncertainty flags and suggested source names or URLs only when you are confident they exist. Never invent citations, URLs, model-specific specifications or exact technical values. For industrial engineering, separate general principles from manufacturer-specific facts. Output structured JSON.",
+        context
+    )
+    write_status("script", "Script Agent is writing narration and scene structure.", 20)
+    script_raw = run_agent(
+        "Script Agent",
+        "Use the research brief. Return ONLY valid JSON with keys title, hook, narration, scenes. Create 6-10 scenes. Each scene must have title, visual, narration_segment, on_screen_text and image_search_query. Each narration_segment must be a verbatim part of narration. Keep on_screen_text under 12 words. The narration must fit the requested duration. No invented technical values or unsafe instructions. Do not use generic filler or repeat the same idea.",
+        {**context, "research": research}
+    )
+    script = validate_script(parse_json(script_raw))
+    write_status("director", "Director Agent is defining shot language and continuity.", 32)
+    direction_raw = run_agent(
+        "Director Agent",
+        "Return ONLY valid JSON with keys visual_bible, continuity_rules, scene_notes. scene_notes must be an array with one note per scene, including shot_size, camera_motion, composition, lighting and transition. Preserve the facts and scene order. Do not add technical claims.",
+        {**context, "script": script}
+    )
+    direction = parse_json(direction_raw)
+    write_status("editorial_qa", "Editorial QA Agent is checking consistency and unsupported claims.", 42)
+    qa_raw = run_agent(
+        "Editorial QA Agent",
+        "Review the research brief and script for unsupported claims, contradictions, repetition, unsafe instructions and mismatch between narration and scenes. Return ONLY JSON with keys score_100, issues, required_fixes, publishable. Do not claim external fact verification. If the subject is model-specific engineering, flag any unverified terminal, parameter, rating or wiring claim.",
+        {**context, "research": research, "script": script, "direction": direction}
+    )
+    editorial_qa = parse_json(qa_raw)
+    if editorial_qa.get("publishable") is False and editorial_qa.get("required_fixes"):
+        raise ValueError("Editorial QA blocked the script: " + "; ".join(map(str, editorial_qa["required_fixes"][:5])))
+    package = {
+        "topic": topic, "style": style, "language": language,
+        "format": CURRENT_JOB.get("format", "long"),
+        "duration_target": duration, "research": research,
+        "script": script, "direction": direction, "editorial_qa": editorial_qa,
+        "created_at": time.strftime("%Y-%m-%dT%H:%M:%S")
+    }
+    (OUT / "job.json").write_text(json.dumps(package, ensure_ascii=False, indent=2), encoding="utf-8")
+    return package
+
+def font(size, bold=False):
+    candidates = [
+        "C:/Windows/Fonts/arialbd.ttf" if bold else "C:/Windows/Fonts/arial.ttf",
+        "C:/Windows/Fonts/segoeuib.ttf" if bold else "C:/Windows/Fonts/segoeui.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+    ]
+    for path in candidates:
+        if Path(path).exists():
+            return ImageFont.truetype(path, size)
     return ImageFont.load_default()
-def render_card(index,scene,topic,style,photo,count):
+
+def wrap_text(draw, text, fnt, max_width):
+    lines, line = [], ""
+    for word in str(text or "").split():
+        candidate = (line + " " + word).strip()
+        if draw.textbbox((0, 0), candidate, font=fnt)[2] <= max_width:
+            line = candidate
+        else:
+            if line:
+                lines.append(line)
+            line = word
+    if line:
+        lines.append(line)
+    return lines
+
+def render_card(index, scene, topic, style, photo, count, width, height):
     if photo and Path(photo).exists():
-        im=Image.open(photo).convert("RGB"); scale=max(WIDTH/im.width,HEIGHT/im.height)
-        im=im.resize((int(im.width*scale),int(im.height*scale)),Image.Resampling.LANCZOS)
-        x,y=(im.width-WIDTH)//2,(im.height-HEIGHT)//2
-        im=im.crop((x,y,x+WIDTH,y+HEIGHT))
-        im=ImageEnhance.Brightness(im).enhance(0.38).filter(ImageFilter.GaussianBlur(1.0))
-    else: im=Image.new("RGB",(WIDTH,HEIGHT),(7,17,29))
-    d=ImageDraw.Draw(im,"RGBA")
-    for x in range(0,WIDTH,80): d.line((x,0,x,HEIGHT),fill=(55,130,175,24),width=1)
-    for y in range(0,HEIGHT,80): d.line((0,y,WIDTH,y),fill=(55,130,175,24),width=1)
-    d.rectangle((0,0,WIDTH,HEIGHT),fill=(3,10,19,145))
-    d.rounded_rectangle((105,90,1815,990),radius=34,outline=(65,170,220,170),width=3)
-    d.text((150,145),"SHARIF AUTOMATION / "+style.upper(),font=font(28,True),fill=(112,204,255,255))
-    d.text((150,230),f"{index:02d} / {count:02d}",font=font(25),fill=(150,180,205,255))
-    d.text((150,340),str(scene.get("title",topic))[:100],font=font(62,True),fill=(245,249,255,255))
-    d.text((150,470),str(scene.get("visual",""))[:380],font=font(30),fill=(188,210,230,255))
-    d.rounded_rectangle((150,800,1750,900),radius=18,fill=(10,38,58,220),outline=(54,150,195,180),width=2)
-    d.text((185,830),str(scene.get("on_screen_text",""))[:140],font=font(28,True),fill=(225,243,255,255))
-    d.text((150,930),topic[:120],font=font(20),fill=(135,165,190,255))
-    path=SCENES/f"scene_{index:02d}.png"; im.save(path); return path
-def run_cmd(cmd): subprocess.run([str(x) for x in cmd],check=True)
-def render(job):
-    if not shutil.which("ffmpeg") or not shutil.which("ffprobe"): raise RuntimeError("FFmpeg and FFprobe must be installed and available in PATH.")
-    if not shutil.which("piper"): raise RuntimeError("Piper is missing. Install local/requirements.txt.")
-    if not PIPER_MODEL: raise RuntimeError("Set PIPER_MODEL to a downloaded local Piper .onnx voice.")
-    OUT.mkdir(parents=True,exist_ok=True); SCENES.mkdir(parents=True,exist_ok=True)
-    (OUT/"job.json").write_text(json.dumps(job,ensure_ascii=False,indent=2),encoding="utf-8")
-    narration=OUT/"narration.txt"; narration.write_text(job["script"]["narration"],encoding="utf-8")
-    audio=OUT/"narration.wav"; cmd=["piper","--model",PIPER_MODEL,"--input_file",str(narration),"--output_file",str(audio)]
-    if PIPER_CONFIG: cmd += ["--config",PIPER_CONFIG]
-    run_cmd(cmd); photos=[]
+        source = Image.open(photo).convert("RGB")
+        scale = max(width / source.width, height / source.height)
+        source = source.resize(
+            (int(source.width * scale), int(source.height * scale)),
+            Image.Resampling.LANCZOS
+        )
+        left = (source.width - width) // 2
+        top = (source.height - height) // 2
+        image = source.crop((left, top, left + width, top + height))
+        image = ImageEnhance.Color(image).enhance(0.88)
+        image = ImageEnhance.Brightness(image).enhance(0.78)
+        image = image.filter(ImageFilter.GaussianBlur(radius=0.35))
+    else:
+        image = Image.new("RGB", (width, height), (8, 18, 31))
+    overlay = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    od = ImageDraw.Draw(overlay)
+    for y in range(height):
+        alpha = int(30 + 175 * (y / max(1, height - 1)))
+        od.line((0, y, width, y), fill=(2, 9, 18, alpha))
+    image = Image.alpha_composite(image.convert("RGBA"), overlay)
+    draw = ImageDraw.Draw(image, "RGBA")
+    margin = int(width * 0.075)
+    brand_size = max(18, int(min(width, height) * 0.025))
+    title_size = max(34, int(min(width, height) * (0.058 if width > height else 0.066)))
+    body_size = max(19, int(min(width, height) * 0.026))
+    small_size = max(15, int(min(width, height) * 0.018))
+    draw.text((margin, int(height * 0.10)), "SHARIF AUTOMATION", font=font(brand_size, True), fill=(120, 205, 255, 255))
+    draw.text((margin, int(height * 0.16)), "%02d / %02d" % (index, count), font=font(small_size), fill=(205, 219, 232, 230))
+    title = str(scene.get("title", topic))[:100]
+    y = int(height * (0.34 if width > height else 0.31))
+    for line in wrap_text(draw, title, font(title_size, True), int(width * 0.82))[:3]:
+        draw.text((margin, y), line, font=font(title_size, True), fill=(250, 252, 255, 255))
+        y += int(title_size * 1.22)
+    key_text = str(scene.get("on_screen_text", "")).strip()[:120]
+    if key_text:
+        y += int(height * 0.055)
+        box_h = int(height * 0.12)
+        draw.rounded_rectangle(
+            (margin, y, width - margin, min(height - margin, y + box_h)),
+            radius=max(12, int(height * 0.018)),
+            fill=(5, 24, 39, 205), outline=(65, 160, 210, 210), width=max(2, int(width * 0.0015))
+        )
+        draw.text((margin + int(width * 0.025), y + int(box_h * 0.27)), key_text,
+                  font=font(body_size, True), fill=(230, 244, 255, 255))
+    line_y = height - int(height * 0.075)
+    draw.line((margin, line_y, width - margin, line_y), fill=(150, 190, 220, 150), width=2)
+    progress_x = margin + int((width - 2 * margin) * index / max(1, count))
+    draw.line((margin, line_y, progress_x, line_y), fill=(60, 177, 235, 255), width=max(3, int(height * 0.005)))
+    path = SCENES / ("scene_%02d.png" % index)
+    image.convert("RGB").save(path, quality=94)
+    return path
+
+def run_cmd(cmd):
+    subprocess.run([str(x) for x in cmd], check=True)
+
+def write_srt(scenes, durations):
+    def stamp(seconds):
+        millis = int(round(seconds * 1000))
+        hours, millis = divmod(millis, 3600000)
+        minutes, millis = divmod(millis, 60000)
+        seconds_i, millis = divmod(millis, 1000)
+        return "%02d:%02d:%02d,%03d" % (hours, minutes, seconds_i, millis)
+    cursor = 0.0
+    lines = []
+    for i, (scene, duration) in enumerate(zip(scenes, durations), 1):
+        text = str(scene.get("narration_segment", "")).strip()
+        lines.extend([str(i), stamp(cursor) + " --> " + stamp(cursor + duration), text, ""])
+        cursor += duration
+    (OUT / "captions.srt").write_text("\n".join(lines), encoding="utf-8")
+
+def report_cloud_completion(ok, report=None, error=None):
+    job_id = os.environ.get("CLOUD_JOB_ID")
+    claim_token = os.environ.get("CLOUD_CLAIM_TOKEN")
+    worker_token = os.environ.get("LOCAL_WORKER_TOKEN")
+    if not (job_id and claim_token and worker_token):
+        return
+    api = os.environ.get("SHARIF_CLOUD_API", "https://sharif-automation.hatchable.site/api").rstrip("/")
+    local_url = os.environ.get("LOCAL_STUDIO_URL", "http://127.0.0.1:8766").rstrip("/")
+    payload = {
+        "job_id": int(job_id), "claim_token": claim_token,
+        "status": "completed" if ok else "failed",
+        "stage": "final_video_review" if ok else "worker_failed",
+        "result_url": local_url + "/api/jobs/" + str(job_id) + "/video" if ok else "",
+        "error": str(error or "")[:1500],
+        "report": report or {}
+    }
     try:
-        from assets import fetch_commons_images
-        photos=fetch_commons_images(job["topic"],SCENES,limit=min(6,len(job["script"]["scenes"])))
-    except Exception as exc: print("[ASSET] Commons unavailable; graphics-only fallback:",exc)
-    cards=[]
-    for i,scene in enumerate(job["script"]["scenes"],1):
-        photo=photos[(i-1)%len(photos)] if photos else None
-        cards.append(render_card(i,scene,job["topic"],job["style"],photo,len(job["script"]["scenes"])))
-    audio_duration=float(subprocess.check_output(["ffprobe","-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1",str(audio)],text=True).strip())
-    per_scene=audio_duration/len(cards); clips=[]
-    for i,card in enumerate(cards,1):
-        clip=OUT/f"clip_{i:02d}.mp4"; frames=max(1,round(per_scene*FPS))
-        run_cmd(["ffmpeg","-y","-loop","1","-i",card,"-vf",f"scale={WIDTH}:{HEIGHT},zoompan=z='min(zoom+0.00035,1.07)':d={frames}:s={WIDTH}x{HEIGHT}:fps={FPS},format=yuv420p","-t",f"{per_scene:.3f}","-an","-c:v","libx264","-preset","veryfast","-crf","21",clip])
+        req = urllib.request.Request(
+            api + "/worker/complete", data=json.dumps(payload).encode("utf-8"), method="POST",
+            headers={"Content-Type": "application/json", "Authorization": "Bearer " + worker_token}
+        )
+        with urllib.request.urlopen(req, timeout=20) as response:
+            print("[CLOUD] Completion response:", response.read().decode("utf-8")[:500], flush=True)
+    except Exception as exc:
+        print("[CLOUD] Completion callback failed:", str(exc), flush=True)
+
+def render(job):
+    global WIDTH, HEIGHT
+    if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+        raise RuntimeError("FFmpeg and FFprobe must be installed and available in PATH.")
+    if not shutil.which("piper"):
+        raise RuntimeError("Piper is missing. Install local/requirements.txt.")
+    if not PIPER_MODEL or not Path(PIPER_MODEL).exists():
+        raise RuntimeError("Set PIPER_MODEL to an existing local Piper .onnx voice model.")
+    fmt = job.get("format", "long")
+    WIDTH, HEIGHT = (1080, 1920) if fmt == "short" else (1920, 1080)
+    OUT.mkdir(parents=True, exist_ok=True)
+    SCENES.mkdir(parents=True, exist_ok=True)
+    script = job["script"]
+    (OUT / "narration.txt").write_text(script["narration"], encoding="utf-8")
+    write_status("voice", "Piper is synthesizing narration.", 50)
+    audio = OUT / "narration.wav"
+    cmd = ["piper", "--model", PIPER_MODEL, "--input_file", str(OUT / "narration.txt"), "--output_file", str(audio)]
+    if PIPER_CONFIG and Path(PIPER_CONFIG).exists():
+        cmd += ["--config", PIPER_CONFIG]
+    run_cmd(cmd)
+    write_status("assets", "Asset Agent is retrieving scene-specific licensed photography.", 60)
+    from assets import fetch_commons_images
+    photos = []
+    scene_photos = []
+    attribution = []
+    for i, scene in enumerate(script["scenes"], 1):
+        query = scene.get("image_search_query") or scene.get("visual") or scene.get("title") or job["topic"]
+        folder = SCENES / ("asset_%02d" % i)
+        found = fetch_commons_images(query, folder, limit=1, fallback_queries=[job["topic"]])
+        photo = found[0] if found else None
+        scene_photos.append(photo)
+        if photo:
+            photos.append(photo)
+        attribution_file = folder / "attribution.json"
+        if attribution_file.exists():
+            try:
+                attribution.extend(json.loads(attribution_file.read_text(encoding="utf-8")).get("assets", []))
+            except Exception:
+                pass
+    (SCENES / "attribution.json").write_text(
+        json.dumps({"provider": "Wikimedia Commons", "assets": attribution}, ensure_ascii=False, indent=2),
+        encoding="utf-8"
+    )
+    cards = []
+    for i, scene in enumerate(script["scenes"], 1):
+        cards.append(render_card(i, scene, job["topic"], job["style"], scene_photos[i - 1], len(script["scenes"]), WIDTH, HEIGHT))
+    audio_duration = float(subprocess.check_output([
+        "ffprobe", "-v", "error", "-show_entries", "format=duration",
+        "-of", "default=noprint_wrappers=1:nokey=1", str(audio)
+    ], text=True).strip())
+    scenes = script["scenes"]
+    weights = [max(1, len(str(s.get("narration_segment", "")).split())) for s in scenes]
+    total_weight = sum(weights)
+    durations = [audio_duration * w / total_weight for w in weights]
+    write_srt(scenes, durations)
+    write_status("render", "FFmpeg is animating scenes and assembling the MP4.", 70)
+    clips = []
+    for i, (card, duration) in enumerate(zip(cards, durations), 1):
+        clip = OUT / ("clip_%02d.mp4" % i)
+        frames = max(1, round(duration * FPS))
+        zoom = "min(zoom+0.00045,1.075)" if i % 2 else "max(1.075-on/%.1f,1.0)" % max(1.0, frames / FPS)
+        vf = "zoompan=z='%s':d=%d:s=%dx%d:fps=%d,fade=t=in:st=0:d=0.35,format=yuv420p" % (
+            zoom, frames, WIDTH, HEIGHT, FPS
+        )
+        run_cmd([
+            "ffmpeg", "-y", "-loop", "1", "-i", card,
+            "-vf", vf, "-t", "%.3f" % duration, "-an",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+            "-pix_fmt", "yuv420p", clip
+        ])
         clips.append(clip)
-    concat=OUT/"concat.txt"; concat.write_text("".join(f"file '{p.as_posix()}'\n" for p in clips),encoding="utf-8")
-    silent=OUT/"silent.mp4"; run_cmd(["ffmpeg","-y","-f","concat","-safe","0","-i",concat,"-c","copy",silent])
-    final=OUT/"final.mp4"
-    run_cmd(["ffmpeg","-y","-i",silent,"-i",audio,"-map","0:v:0","-map","1:a:0","-c:v","copy","-c:a","aac","-b:a","160k","-shortest","-movflags","+faststart",final])
-    report=subprocess.check_output(["ffprobe","-v","error","-show_entries","format=duration:stream=codec_name,width,height,r_frame_rate","-of","json",final],text=True)
-    (OUT/"render_report.json").write_text(report,encoding="utf-8")
-    print("[DELIVERED]",final.resolve()); print("[QA]",report)
+    concat = OUT / "concat.txt"
+    concat.write_text("".join("file '%s'\n" % p.as_posix() for p in clips), encoding="utf-8")
+    silent = OUT / "silent.mp4"
+    run_cmd(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", concat, "-c", "copy", silent])
+    final = OUT / "final.mp4"
+    music = os.environ.get("BACKGROUND_MUSIC", "")
+    if music and Path(music).exists():
+        run_cmd([
+            "ffmpeg", "-y", "-i", silent, "-i", audio, "-stream_loop", "-1", "-i", music,
+            "-filter_complex", "[1:a]volume=1.0[voice];[2:a]volume=0.10[music];[voice][music]amix=inputs=2:duration=first:dropout_transition=2[a]",
+            "-map", "0:v:0", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
+            "-shortest", "-movflags", "+faststart", final
+        ])
+    else:
+        run_cmd([
+            "ffmpeg", "-y", "-i", silent, "-i", audio, "-map", "0:v:0", "-map", "1:a:0",
+            "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest",
+            "-movflags", "+faststart", final
+        ])
+    probe = subprocess.check_output([
+        "ffprobe", "-v", "error", "-show_entries",
+        "format=duration:stream=codec_type,codec_name,width,height,r_frame_rate",
+        "-of", "json", str(final)
+    ], text=True)
+    report = json.loads(probe)
+    streams = report.get("streams", [])
+    video = next((s for s in streams if s.get("codec_type") == "video"), None)
+    audio_stream = next((s for s in streams if s.get("codec_type") == "audio"), None)
+    duration = float(report.get("format", {}).get("duration", 0) or 0)
+    if not final.exists() or final.stat().st_size < 100000 or not video or not audio_stream or duration <= 0:
+        raise RuntimeError("Final MP4 failed FFprobe quality checks.")
+    report["file_size_bytes"] = final.stat().st_size
+    report["qa"] = {"has_video": True, "has_audio": True, "duration_seconds": duration, "passed": True}
+    (OUT / "render_report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+    write_status("completed", "MP4 rendered and passed FFprobe checks.", 100, {"file_size_bytes": final.stat().st_size, "duration_seconds": duration})
+    print("[DELIVERED]", final.resolve(), "size:", final.stat().st_size, flush=True)
+    print("[QA]", json.dumps(report), flush=True)
+    return report
+
 def main():
-    p=argparse.ArgumentParser(); p.add_argument("--topic",required=True); p.add_argument("--style",choices=STYLES,default="industrial")
-    p.add_argument("--language",default="English"); p.add_argument("--duration",type=int,default=180); p.add_argument("--brief",default="")
-    a=p.parse_args()
-    if not 20<=a.duration<=900: raise SystemExit("duration must be 20-900 seconds")
-    job=build_agents(a.topic,a.style,a.language,a.duration,a.brief); OUT.mkdir(parents=True,exist_ok=True)
-    (OUT/"job.json").write_text(json.dumps(job,ensure_ascii=False,indent=2),encoding="utf-8")
-    print("[RESEARCH]",job["research"][:1000]); print("[SCRIPT]",job["script"]["title"])
-    print("[DIRECTOR]",job["direction"].get("visual_bible","")); render(job)
-if __name__=="__main__": main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--topic", required=True)
+    parser.add_argument("--style", choices=STYLES, default="industrial")
+    parser.add_argument("--language", default="English")
+    parser.add_argument("--duration", type=int, default=180)
+    parser.add_argument("--format", choices=("long", "short"), default="long")
+    parser.add_argument("--brief", default="")
+    parser.add_argument("--output-dir", default=str(ROOT / "output" / "local"))
+    args = parser.parse_args()
+    if not 20 <= args.duration <= 900:
+        raise SystemExit("duration must be 20-900 seconds")
+    global CURRENT_JOB
+    CURRENT_JOB = {"format": args.format}
+    set_output_dir(args.output_dir)
+    write_status("starting", "Starting local multi-agent production.", 2)
+    cloud_job_id = os.environ.get("CLOUD_JOB_ID")
+    try:
+        job = build_agents(args.topic, args.style, args.language, args.duration, args.brief)
+        job["format"] = args.format
+        (OUT / "job.json").write_text(json.dumps(job, ensure_ascii=False, indent=2), encoding="utf-8")
+        print("[RESEARCH]", str(job["research"])[:900], flush=True)
+        print("[SCRIPT]", job["script"].get("title"), flush=True)
+        print("[DIRECTOR]", job["direction"].get("visual_bible", ""), flush=True)
+        report = render(job)
+        report_cloud_completion(True, report=report)
+    except Exception as exc:
+        write_status("failed", str(exc), 0)
+        report_cloud_completion(False, error=str(exc))
+        raise
+
+if __name__ == "__main__":
+    main()
