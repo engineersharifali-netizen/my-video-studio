@@ -14,7 +14,9 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont, ImageEnhance, ImageFilter
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "worker"))
+from local.github_queue import update_queue_job
 
 OUT = ROOT / "output" / "local"
 SCENES = OUT / "scenes"
@@ -54,24 +56,17 @@ def write_status(stage, message, progress, extra=None):
     OUT.mkdir(parents=True, exist_ok=True)
     STATUS_FILE.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
     print("[STATUS]", stage, "-", message, flush=True)
-    cloud_job_id = os.environ.get("CLOUD_JOB_ID")
-    claim_token = os.environ.get("CLOUD_CLAIM_TOKEN")
-    worker_token = os.environ.get("LOCAL_WORKER_TOKEN")
-    cloud_api = os.environ.get("SHARIF_CLOUD_API", "https://sharif-automation.hatchable.site/api").rstrip("/")
-    if cloud_job_id and claim_token and worker_token:
+    queue_job_id = os.environ.get("GITHUB_QUEUE_JOB_ID")
+    claim_token = os.environ.get("GITHUB_QUEUE_CLAIM_TOKEN")
+    if queue_job_id and claim_token:
         try:
-            body = json.dumps({
-                "job_id": int(cloud_job_id), "claim_token": claim_token,
-                "stage": stage, "note": message, "progress": record["progress"]
-            }).encode("utf-8")
-            req = urllib.request.Request(
-                cloud_api + "/worker/progress", data=body, method="POST",
-                headers={"Content-Type": "application/json", "Authorization": "Bearer " + worker_token}
+            update_queue_job(
+                queue_job_id, claim_token,
+                {"stage": stage, "progress": record["progress"], "last_note": message},
+                message="Video job #%s: %s" % (queue_job_id, stage)
             )
-            with urllib.request.urlopen(req, timeout=12) as response:
-                response.read()
         except Exception as exc:
-            print("[CLOUD] Progress update unavailable:", str(exc), flush=True)
+            print("[GITHUB QUEUE] Progress update unavailable:", str(exc), flush=True)
     return record
 
 def ollama(messages):
@@ -265,30 +260,28 @@ def write_srt(scenes, durations):
     (OUT / "captions.srt").write_text("\n".join(lines), encoding="utf-8")
 
 def report_cloud_completion(ok, report=None, error=None):
-    job_id = os.environ.get("CLOUD_JOB_ID")
-    claim_token = os.environ.get("CLOUD_CLAIM_TOKEN")
-    worker_token = os.environ.get("LOCAL_WORKER_TOKEN")
-    if not (job_id and claim_token and worker_token):
+    job_id = os.environ.get("GITHUB_QUEUE_JOB_ID")
+    claim_token = os.environ.get("GITHUB_QUEUE_CLAIM_TOKEN")
+    if not (job_id and claim_token):
         return
-    api = os.environ.get("SHARIF_CLOUD_API", "https://sharif-automation.hatchable.site/api").rstrip("/")
     local_url = os.environ.get("LOCAL_STUDIO_URL", "http://127.0.0.1:8766").rstrip("/")
     payload = {
-        "job_id": int(job_id), "claim_token": claim_token,
-        "status": "completed" if ok else "failed",
+        "status": "review_required" if ok else "failed",
         "stage": "final_video_review" if ok else "worker_failed",
-        "result_url": local_url + "/api/jobs/" + str(job_id) + "/video" if ok else "",
+        "progress": 100 if ok else 0,
+        "result_url": local_url + "/api/jobs/" + str(job_id) + "/video" if ok else None,
         "error": str(error or "")[:1500],
-        "report": report or {}
+        "report": report or {},
+        "completed_at": time.strftime("%Y-%m-%dT%H:%M:%S")
     }
     try:
-        req = urllib.request.Request(
-            api + "/worker/complete", data=json.dumps(payload).encode("utf-8"), method="POST",
-            headers={"Content-Type": "application/json", "Authorization": "Bearer " + worker_token}
+        saved = update_queue_job(
+            job_id, claim_token, payload,
+            message=("Video job #%s ready for review" if ok else "Video job #%s failed") % job_id
         )
-        with urllib.request.urlopen(req, timeout=20) as response:
-            print("[CLOUD] Completion response:", response.read().decode("utf-8")[:500], flush=True)
+        print("[GITHUB QUEUE] Completion update:", saved, flush=True)
     except Exception as exc:
-        print("[CLOUD] Completion callback failed:", str(exc), flush=True)
+        print("[GITHUB QUEUE] Completion callback failed:", str(exc), flush=True)
 
 def render(job):
     global WIDTH, HEIGHT
@@ -416,7 +409,6 @@ def main():
     CURRENT_JOB = {"format": args.format}
     set_output_dir(args.output_dir)
     write_status("starting", "Starting local multi-agent production.", 2)
-    cloud_job_id = os.environ.get("CLOUD_JOB_ID")
     try:
         job = build_agents(args.topic, args.style, args.language, args.duration, args.brief)
         job["format"] = args.format
