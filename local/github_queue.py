@@ -65,7 +65,12 @@ def put_queue_job(path, payload, sha=None, message="Update video job"):
     ), body)
 
 def claim_next_job():
-    listing = _request("GET", _contents_path("queue/jobs"))
+    try:
+        listing = _request("GET", _contents_path("queue/jobs"))
+    except RuntimeError as exc:
+        if "GitHub API 404" in str(exc):
+            return None
+        raise
     if not isinstance(listing, list):
         return None
     for item in sorted(listing, key=lambda x: x.get("name", "")):
