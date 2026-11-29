@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import os
 import urllib.error
@@ -9,12 +10,35 @@ import urllib.request
 import uuid
 from datetime import datetime, timezone
 
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
 REPOSITORY = "engineersharifali-netizen/my-video-studio"
 BRANCH = "main"
 API = "https://api.github.com"
+AAD = b"sharif-video-queue-v1"
 
 def get_token():
     return (os.environ.get("GITHUB_TOKEN") or os.environ.get("GITHUB_ACTIONS_TOKEN") or "").strip()
+
+def _key():
+    token = get_token()
+    if not token:
+        raise RuntimeError("GITHUB_TOKEN is not configured in the local .env file.")
+    return hashlib.sha256(token.encode("utf-8")).digest()
+
+def _encrypt_payload(payload):
+    nonce = os.urandom(12)
+    plaintext = json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
+    encrypted = AESGCM(_key()).encrypt(nonce, plaintext, AAD)
+    return base64.b64encode(nonce + encrypted).decode("ascii")
+
+def _decrypt_payload(encoded):
+    raw = base64.b64decode(str(encoded).replace("\n", "").replace("\r", ""))
+    if len(raw) < 29:
+        raise ValueError("Encrypted queue payload is too short.")
+    nonce, encrypted = raw[:12], raw[12:]
+    plaintext = AESGCM(_key()).decrypt(nonce, encrypted, AAD)
+    return json.loads(plaintext.decode("utf-8"))
 
 def _request(method, path, payload=None):
     token = get_token()
@@ -50,13 +74,10 @@ def get_queue_job(job_id):
     result = _request("GET", _contents_path("queue/jobs/%s.json" % job_id))
     if not result or not result.get("content"):
         return None
-    raw = base64.b64decode(result["content"]).decode("utf-8")
-    return result, json.loads(raw)
+    return result, _decrypt_payload(result["content"])
 
 def put_queue_job(path, payload, sha=None, message="Update video job"):
-    encoded = base64.b64encode(
-        json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
-    ).decode("ascii")
+    encoded = _encrypt_payload(payload)
     body = {"message": message, "content": encoded, "branch": BRANCH}
     if sha:
         body["sha"] = sha
