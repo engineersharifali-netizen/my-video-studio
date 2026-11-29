@@ -16,6 +16,8 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field
 
+from local.github_queue import claim_next_job, get_token
+
 ROOT = Path(__file__).resolve().parents[1]
 LOCAL_DIR = ROOT / "local"
 OUTPUT_ROOT = ROOT / "output" / "jobs"
@@ -63,25 +65,6 @@ def read_status(job_id):
             pass
     return {"stage": "queued", "message": "Waiting for local worker.", "progress": 0}
 
-def cloud_request(path, payload=None):
-    token = os.environ.get("LOCAL_WORKER_TOKEN", "").strip()
-    if not token:
-        return None
-    data = json.dumps(payload or {}).encode("utf-8")
-    req = urllib.request.Request(
-        CLOUD_API + path, data=data, method="POST",
-        headers={"Content-Type": "application/json", "Authorization": "Bearer " + token}
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=15) as response:
-            return json.loads(response.read().decode("utf-8") or "{}")
-    except urllib.error.HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="replace")[:500]
-        print("[CLOUD]", path, exc.code, detail, flush=True)
-    except Exception as exc:
-        print("[CLOUD]", path, str(exc), flush=True)
-    return None
-
 def is_busy():
     global ACTIVE_JOB, ACTIVE_JOB_ID
     with ACTIVE_LOCK:
@@ -115,9 +98,8 @@ def start_job(payload, job_id=None, claim_token=None):
         ]
         env = os.environ.copy()
         if job_id is not None:
-            env["CLOUD_JOB_ID"] = str(job_id)
-            env["CLOUD_CLAIM_TOKEN"] = str(claim_token or "")
-            env["SHARIF_CLOUD_API"] = CLOUD_API
+            env["GITHUB_QUEUE_JOB_ID"] = str(job_id)
+            env["GITHUB_QUEUE_CLAIM_TOKEN"] = str(claim_token or "")
             env["LOCAL_STUDIO_URL"] = LOCAL_URL
         log = open(folder / "worker.log", "a", encoding="utf-8")
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
@@ -133,29 +115,27 @@ def start_job(payload, job_id=None, claim_token=None):
         return jid
 
 def cloud_worker_loop():
-    print("[CLOUD] Local queue worker started.", flush=True)
+    print("[GITHUB QUEUE] Private repository queue worker started.", flush=True)
     while not STOP_EVENT.is_set():
-        token = os.environ.get("LOCAL_WORKER_TOKEN", "").strip()
-        if token and not is_busy():
-            claim = cloud_request("/worker/claim", {})
-            job = (claim or {}).get("job")
-            if job:
-                try:
-                    start_job(job, job_id=job.get("id"), claim_token=job.get("claim_token"))
-                except Exception as exc:
-                    print("[CLOUD] Could not start claimed job:", str(exc), flush=True)
+        if get_token() and not is_busy():
+            try:
+                job = claim_next_job()
+                if job:
+                    start_job(job, job_id=job.get("job_id"), claim_token=job.get("claim_token"))
+            except Exception as exc:
+                print("[GITHUB QUEUE] Poll failed:", str(exc), flush=True)
         STOP_EVENT.wait(POLL_SECONDS)
-    print("[CLOUD] Local queue worker stopped.", flush=True)
+    print("[GITHUB QUEUE] Worker stopped.", flush=True)
 
 @app.on_event("startup")
 def on_startup():
     global CLOUD_THREAD
     OUTPUT_ROOT.mkdir(parents=True, exist_ok=True)
-    if os.environ.get("LOCAL_WORKER_TOKEN", "").strip():
+    if get_token():
         CLOUD_THREAD = threading.Thread(target=cloud_worker_loop, daemon=True)
         CLOUD_THREAD.start()
     else:
-        print("[CLOUD] Queue polling disabled: LOCAL_WORKER_TOKEN is not configured.", flush=True)
+        print("[GITHUB QUEUE] Polling disabled: add GITHUB_TOKEN to the local .env file.", flush=True)
 
 @app.on_event("shutdown")
 def on_shutdown():
@@ -185,7 +165,7 @@ def health():
         "ffmpeg": bool(sh.which("ffmpeg")), "ffprobe": bool(sh.which("ffprobe")),
         "piper": bool(sh.which("piper")),
         "piper_voice": bool(piper_model and Path(piper_model).exists()),
-        "cloud_queue": bool(os.environ.get("LOCAL_WORKER_TOKEN", "").strip()),
+        "cloud_queue": bool(get_token()),
         "render_mode": "licensed-photo-motion-graphics",
         "gpu_video_generation": False
     }
