@@ -43,14 +43,14 @@ Outputs are saved in output/jobs/<job-id>/ by the Studio UI, or output/local/ wh
 
 ## Private cloud queue mode
 
-The Hatchable dashboard remains private. It writes jobs to the private GitHub repository using the existing GITHUB_ACTIONS_TOKEN secret. The Windows Studio polls the private repository over outbound HTTPS and claims queued jobs by updating each queue file with its current GitHub SHA.
+The Hatchable dashboard remains private. It writes AES-GCM encrypted jobs to the public GitHub repository using the existing GITHUB_ACTIONS_TOKEN secret. The Windows Studio polls the repository over outbound HTTPS, decrypts the payload using the same token-derived key, and claims jobs by updating each queue file with its current GitHub SHA. Job IDs and timestamps are visible in the public repository; job content is encrypted.
 
 To enable it:
-1. Use the same fine-grained GitHub token configured in Hatchable Setup (Contents read/write for this repository).
+1. Use the same fine-grained GitHub token configured in Hatchable Setup (Contents read/write for this repository). The token is also used to derive the AES-GCM queue encryption key.
 2. Paste that token into the local .env file when setup-existing.ps1 prompts.
 3. Keep the Windows Studio running while cloud jobs are expected.
 
-No inbound port forwarding and no public Hatchable endpoint are required. If the PC is off, jobs remain queued. Local-only job creation works without the token.
+No inbound port forwarding and no public Hatchable endpoint are required. The queue payload is encrypted at rest in the public code repository. If the PC is off, jobs remain queued. Local-only job creation works without the token.
 
 ## Important limitations
 
