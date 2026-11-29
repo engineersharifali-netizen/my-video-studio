@@ -4,7 +4,7 @@ $LaunchScript = Join-Path $PSScriptRoot "launch-studio.ps1"
 $Root = Split-Path -Parent $PSScriptRoot
 if (-not (Test-Path $LaunchScript)) { throw "launch-studio.ps1 was not found." }
 $PowerShell = (Get-Command powershell.exe -ErrorAction Stop).Source
-$Action = New-ScheduledTaskAction -Execute $PowerShell -Argument ('-NoProfile -ExecutionPolicy Bypass -File "' + $LaunchScript + '" -NoBrowser') -WorkingDirectory $Root
+$Action = New-ScheduledTaskAction -Execute $PowerShell -Argument ('-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + $LaunchScript + '" -NoBrowser') -WorkingDirectory $Root
 $Trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
 $Settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
 $UserId = "$env:USERDOMAIN\$env:USERNAME"
