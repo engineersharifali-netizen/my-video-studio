@@ -5,7 +5,7 @@ A private-cloud intake dashboard with a Windows local-first multi-agent video pr
 ## Architecture
 
 - Hatchable dashboard: creates jobs and reads their status; it remains private.
-- Private GitHub repository: acts as the job queue through the Contents API.
+- Public GitHub repository: stores only AES-GCM encrypted queue payloads through the Contents API; job IDs and timestamps remain visible, but topic, script instructions and job details are encrypted.
 - Windows Studio: polls the private queue over outbound HTTPS; no inbound port forwarding or public desktop endpoint is required.
 - Local agents: Ollama Qwen 2.5 3B for research, script, direction and editorial QA.
 - Voice: Piper TTS running locally.
@@ -31,7 +31,7 @@ Set-ExecutionPolicy -Scope Process Bypass
 
 Open http://127.0.0.1:8766. The setup script reuses installed Python 3.11, Ollama and FFmpeg, installs the Python dependencies, and downloads the English Piper voice only if missing.
 
-The setup script asks for the same fine-grained GitHub token already configured in the private Hatchable project's GITHUB_ACTIONS_TOKEN secret. The token needs Contents read/write permission for this repository. It is stored only in the local .env file, which is gitignored.
+The setup script asks for the same fine-grained GitHub token already configured in the private Hatchable project's GITHUB_ACTIONS_TOKEN secret. This token also derives the AES-GCM queue encryption key. The token needs Contents read/write permission for this repository. It is stored only in the local .env file, which is gitignored. Queue payloads are encrypted before being committed; do not commit the token or .env file.
 
 ## Job flow
 
