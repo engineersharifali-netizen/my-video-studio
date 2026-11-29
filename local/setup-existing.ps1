@@ -39,7 +39,13 @@ if (-not (Select-String -Path $EnvFile -Pattern "^OLLAMA_MODEL=" -Quiet -ErrorAc
 if (-not (Select-String -Path $EnvFile -Pattern "^PIPER_MODEL=" -Quiet -ErrorAction SilentlyContinue)) { Add-Content $EnvFile "PIPER_MODEL=$Voice" }
 if (-not (Select-String -Path $EnvFile -Pattern "^PIPER_CONFIG=" -Quiet -ErrorAction SilentlyContinue)) { Add-Content $EnvFile "PIPER_CONFIG=$VoiceConfig" }
 if (-not (Select-String -Path $EnvFile -Pattern "^LOCAL_STUDIO_URL=" -Quiet -ErrorAction SilentlyContinue)) { Add-Content $EnvFile "LOCAL_STUDIO_URL=http://127.0.0.1:8766" }
-$token = Read-Host "Paste the same GitHub fine-grained token used by Hatchable (Contents read/write). Leave blank for local-only mode."
+$secureToken = Read-Host "Paste the same GitHub fine-grained token used by Hatchable (Contents read/write). Leave blank for local-only mode." -AsSecureString
+$ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureToken)
+try {
+  $token = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr)
+} finally {
+  [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr)
+}
 if ($token) {
   $lines = Get-Content $EnvFile | Where-Object { $_ -notmatch "^GITHUB_TOKEN=" }
   $lines += "GITHUB_TOKEN=$token"
