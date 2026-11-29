@@ -1,10 +1,13 @@
 import json
+import base64
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from local import worker
-from local.github_queue import get_token, update_queue_job
+from local.github_queue import get_token, update_queue_job, _encrypt_payload, _decrypt_payload
 
 
 class LocalWorkerTests(unittest.TestCase):
@@ -40,6 +43,23 @@ class LocalWorkerTests(unittest.TestCase):
             self.assertEqual(saved["stage"], "test")
             self.assertEqual(record["progress"], 50)
 
+
+
+    def test_github_queue_payload_is_aes_gcm_encrypted(self):
+        payload = {"topic": "private topic text", "status": "queued"}
+        with patch.dict(os.environ, {"GITHUB_TOKEN": "unit-test-token"}, clear=False):
+            encrypted = _encrypt_payload(payload)
+            raw = base64.b64decode(encrypted)
+            self.assertNotIn(b"private topic text", raw)
+            self.assertEqual(_decrypt_payload(encrypted), payload)
+
+    def test_github_queue_payload_rejects_tampering(self):
+        payload = {"topic": "tamper test"}
+        with patch.dict(os.environ, {"GITHUB_TOKEN": "unit-test-token"}, clear=False):
+            raw = bytearray(base64.b64decode(_encrypt_payload(payload)))
+            raw[-1] ^= 1
+            with self.assertRaises(Exception):
+                _decrypt_payload(base64.b64encode(raw).decode("ascii"))
 
     def test_github_queue_helper_is_loaded_without_remote_calls(self):
         self.assertTrue(callable(update_queue_job))
