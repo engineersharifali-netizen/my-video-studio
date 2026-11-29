@@ -29,7 +29,7 @@ Set-ExecutionPolicy -Scope Process Bypass
 .\local\launch-studio.ps1
 ~~~
 
-Open http://127.0.0.1:8766. The setup script reuses installed Python, Ollama and FFmpeg, installs the Python dependencies, and downloads the English Piper voice only if missing.
+Open http://127.0.0.1:8766. The setup script reuses installed Python, Ollama and FFmpeg, installs the Python dependencies, downloads the English Piper voice only if missing, and can optionally register the worker to start at Windows sign-in. Remove that task with local/remove-startup-task.ps1.
 
 ## Manual CLI
 
@@ -48,7 +48,7 @@ The Hatchable dashboard remains private. It writes AES-GCM encrypted jobs to the
 To enable it:
 1. Use the same fine-grained GitHub token configured in Hatchable Setup (Contents read/write for this repository). The token is also used to derive the AES-GCM queue encryption key.
 2. Paste that token into the local .env file when setup-existing.ps1 prompts.
-3. Keep the Windows Studio running while cloud jobs are expected.
+3. Keep the Windows Studio running while cloud jobs are expected, or accept the optional Windows Task Scheduler startup prompt during setup.
 
 No inbound port forwarding and no public Hatchable endpoint are required. The queue payload is encrypted at rest in the public code repository. If the PC is off, jobs remain queued. Local-only job creation works without the token.
 
