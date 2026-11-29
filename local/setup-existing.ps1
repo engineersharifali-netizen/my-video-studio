@@ -38,16 +38,15 @@ if (-not (Test-Path $EnvFile)) { New-Item -ItemType File -Path $EnvFile | Out-Nu
 if (-not (Select-String -Path $EnvFile -Pattern "^OLLAMA_MODEL=" -Quiet -ErrorAction SilentlyContinue)) { Add-Content $EnvFile "OLLAMA_MODEL=qwen2.5:3b" }
 if (-not (Select-String -Path $EnvFile -Pattern "^PIPER_MODEL=" -Quiet -ErrorAction SilentlyContinue)) { Add-Content $EnvFile "PIPER_MODEL=$Voice" }
 if (-not (Select-String -Path $EnvFile -Pattern "^PIPER_CONFIG=" -Quiet -ErrorAction SilentlyContinue)) { Add-Content $EnvFile "PIPER_CONFIG=$VoiceConfig" }
-if (-not (Select-String -Path $EnvFile -Pattern "^SHARIF_CLOUD_API=" -Quiet -ErrorAction SilentlyContinue)) { Add-Content $EnvFile "SHARIF_CLOUD_API=https://sharif-automation.hatchable.site/api" }
 if (-not (Select-String -Path $EnvFile -Pattern "^LOCAL_STUDIO_URL=" -Quiet -ErrorAction SilentlyContinue)) { Add-Content $EnvFile "LOCAL_STUDIO_URL=http://127.0.0.1:8766" }
-$token = Read-Host "Paste the LOCAL_WORKER_TOKEN configured in Hatchable Setup (leave blank for local-only mode)"
+$token = Read-Host "Paste the same GitHub fine-grained token used by Hatchable (Contents read/write). Leave blank for local-only mode."
 if ($token) {
-  $lines = Get-Content $EnvFile | Where-Object { $_ -notmatch "^LOCAL_WORKER_TOKEN=" }
-  $lines += "LOCAL_WORKER_TOKEN=$token"
+  $lines = Get-Content $EnvFile | Where-Object { $_ -notmatch "^GITHUB_TOKEN=" }
+  $lines += "GITHUB_TOKEN=$token"
   Set-Content -Path $EnvFile -Value $lines -Encoding UTF8
-  Write-Host "Cloud queue token saved to the local .env file."
+  Write-Host "Private GitHub queue token saved to the local .env file."
 } else {
-  Write-Host "Cloud queue polling is disabled. Local video generation still works."
+  Write-Host "Private cloud queue polling is disabled. Local video generation still works."
 }
 Write-Host ""
 Write-Host "Setup complete. Run local\launch-studio.ps1 to open the video studio."
