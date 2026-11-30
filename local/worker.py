@@ -104,6 +104,21 @@ def run_agent(role, system, context):
         {"role": "user", "content": json.dumps(context, ensure_ascii=False)}
     ])
 
+def _derive_scene_title(scene):
+    # Small local models occasionally omit the title key while returning the
+    # other scene fields. Normalize common aliases before rejecting the script.
+    for key in ("scene_title", "heading", "name"):
+        value = str(scene.get(key, "")).strip()
+        if value:
+            return value[:90].rstrip(" .,:;")
+    source = str(scene.get("on_screen_text") or scene.get("visual") or scene.get("narration_segment") or "").strip()
+    source = re.sub(r"\\s+", " ", source)
+    source = re.split(r"(?<=[.!?])\\s+", source, maxsplit=1)[0]
+    words = source.split()[:8]
+    title = " ".join(words).strip(" .,:;")
+    return title[:90] or "Scene"
+
+
 def validate_script(script):
     if not isinstance(script, dict) or not str(script.get("narration", "")).strip():
         raise ValueError("Script validation failed: narration is missing.")
@@ -113,6 +128,9 @@ def validate_script(script):
     for index, scene in enumerate(scenes, 1):
         if not isinstance(scene, dict):
             raise ValueError("Scene %s is not an object." % index)
+        if not str(scene.get("title", "")).strip():
+            scene["title"] = _derive_scene_title(scene)
+            print("[SCRIPT QA] Scene %s title normalized to: %s" % (index, scene["title"]), flush=True)
         for field in ("title", "visual", "narration_segment", "on_screen_text"):
             if not str(scene.get(field, "")).strip():
                 raise ValueError("Scene %s is missing %s." % (index, field))
@@ -132,7 +150,7 @@ def build_agents(topic, style, language, duration, brief):
     write_status("script", "Script Agent is writing narration and scene structure.", 20)
     script_raw = run_agent(
         "Script Agent",
-        "Use the research brief. Return ONLY valid JSON with keys title, hook, narration, scenes. Create 6-10 scenes. Each scene must have title, visual, narration_segment, on_screen_text and image_search_query. Each narration_segment must be a verbatim part of narration. Keep on_screen_text under 12 words. The narration must fit the requested duration. No invented technical values or unsafe instructions. Do not use generic filler or repeat the same idea.",
+        "Use the research brief. Return ONLY one valid JSON object with keys title, hook, narration, scenes. Create 6-10 scenes. Every scene object MUST include all five string keys: title, visual, narration_segment, on_screen_text, image_search_query. Never omit title. Example scene: {\\"title\\":\\"Frequency Control\\",\\"visual\\":\\"A VFD display and motor in a factory\\",\\"narration_segment\\":\\"The drive changes output frequency.\\",\\"on_screen_text\\":\\"Variable frequency control\\",\\"image_search_query\\":\\"industrial variable frequency drive\\\"}. Each narration_segment must be a verbatim part of narration. Keep on_screen_text under 12 words. The narration must fit the requested duration. No invented technical values or unsafe instructions. Do not use generic filler or repeat the same idea.",
         {**context, "research": research}
     )
     script = validate_script(parse_json(script_raw))
