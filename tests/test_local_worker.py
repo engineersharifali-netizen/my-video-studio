@@ -45,6 +45,29 @@ class LocalWorkerTests(unittest.TestCase):
         normalized = worker.validate_script(script)
         self.assertEqual(normalized["scenes"][0]["title"], "Variable frequency control")
 
+    def test_validate_script_reconstructs_missing_narration_from_scene_segments(self):
+        segment = "The drive changes the output frequency."
+        script = {
+            "scenes": [
+                {"title": "Frequency", "visual": "A VFD", "narration_segment": segment,
+                 "on_screen_text": "Output frequency", "image_search_query": "VFD"},
+            ] * 4
+        }
+        normalized = worker.validate_script(script)
+        self.assertEqual(normalized["narration"], " ".join([segment] * 4))
+
+    def test_validate_script_accepts_voiceover_alias(self):
+        script = {
+            "voiceover": "A VFD controls motor speed.",
+            "scenes": [{
+                "title": "Speed control", "visual": "A VFD and motor",
+                "narration_segment": "A VFD controls motor speed.",
+                "on_screen_text": "Motor speed", "image_search_query": "VFD motor"
+            }] * 4
+        }
+        normalized = worker.validate_script(script)
+        self.assertEqual(normalized["narration"], script["voiceover"])
+
     def test_validate_script_rejects_missing_narration(self):
         with self.assertRaises(ValueError):
             worker.validate_script({"narration": "", "scenes": []})
