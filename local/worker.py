@@ -112,7 +112,7 @@ def _derive_scene_title(scene):
         if value:
             return value[:90].rstrip(" .,:;")
     source = str(scene.get("on_screen_text") or scene.get("visual") or scene.get("narration_segment") or "").strip()
-    source = re.sub(r"\\s+", " ", source)
+    source = re.sub(r"\s+ ", " ", source)
     source = re.split(r"(?<=[.!?])\\s+", source, maxsplit=1)[0]
     words = source.split()[:8]
     title = " ".join(words).strip(" .,:;")
