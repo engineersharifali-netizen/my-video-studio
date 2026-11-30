@@ -69,11 +69,14 @@ def write_status(stage, message, progress, extra=None):
             print("[GITHUB QUEUE] Progress update unavailable:", str(exc), flush=True)
     return record
 
-def ollama(messages):
-    body = json.dumps({
+def ollama(messages, json_mode=False):
+    request_body = {
         "model": OLLAMA_MODEL, "messages": messages, "stream": False,
-        "options": {"temperature": 0.25, "num_ctx": 8192}
-    }).encode("utf-8")
+        "options": {"temperature": 0.15, "num_ctx": 8192}
+    }
+    if json_mode:
+        request_body["format"] = "json"
+    body = json.dumps(request_body).encode("utf-8")
     req = urllib.request.Request(
         OLLAMA_URL.rstrip("/") + "/api/chat", data=body,
         headers={"Content-Type": "application/json"}
@@ -97,12 +100,12 @@ def parse_json(raw):
         raise ValueError("Agent did not return a JSON object.")
     return json.loads(raw[start:end + 1])
 
-def run_agent(role, system, context):
+def run_agent(role, system, context, json_mode=False):
     print("[AGENT]", role, flush=True)
     return ollama([
         {"role": "system", "content": system},
         {"role": "user", "content": json.dumps(context, ensure_ascii=False)}
-    ])
+    ], json_mode=json_mode)
 
 def _derive_scene_title(scene):
     # Small local models occasionally omit the title key while returning the
@@ -120,7 +123,26 @@ def _derive_scene_title(scene):
 
 
 def validate_script(script):
-    if not isinstance(script, dict) or not str(script.get("narration", "")).strip():
+    if not isinstance(script, dict):
+        raise ValueError("Script validation failed: expected a JSON object.")
+    # Normalize common voiceover aliases emitted by smaller local models.
+    if not str(script.get("narration", "")).strip():
+        for key in ("voiceover", "voice_over", "narration_text", "full_narration", "script_text"):
+            candidate = script.get(key)
+            if isinstance(candidate, str) and candidate.strip():
+                script["narration"] = candidate.strip()
+                break
+    scenes = script.get("scenes")
+    # If the model supplied scene narration but omitted the full narration,
+    # reconstruct it from the scene segments rather than discarding valid work.
+    if not str(script.get("narration", "")).strip() and isinstance(scenes, list):
+        segments = [str(scene.get("narration_segment", "")).strip()
+                    for scene in scenes if isinstance(scene, dict)]
+        segments = [segment for segment in segments if segment]
+        if len(segments) >= 4:
+            script["narration"] = " ".join(segments)
+            print("[SCRIPT QA] Full narration reconstructed from scene segments.", flush=True)
+    if not str(script.get("narration", "")).strip():
         raise ValueError("Script validation failed: narration is missing.")
     scenes = script.get("scenes")
     if not isinstance(scenes, list) or not 4 <= len(scenes) <= 12:
@@ -148,12 +170,32 @@ def build_agents(topic, style, language, duration, brief):
         context
     )
     write_status("script", "Script Agent is writing narration and scene structure.", 20)
-    script_raw = run_agent(
-        "Script Agent",
-        """Use the research brief. Return ONLY one valid JSON object with keys title, hook, narration, scenes. Create 6-10 scenes. Every scene object MUST include all five string keys: title, visual, narration_segment, on_screen_text, image_search_query. Never omit title. Example scene: {"title":"Frequency Control","visual":"A VFD display and motor in a factory","narration_segment":"The drive changes output frequency.","on_screen_text":"Variable frequency control","image_search_query":"industrial variable frequency drive"}. Each narration_segment must be a verbatim part of narration. Keep on_screen_text under 12 words. The narration must fit the requested duration. No invented technical values or unsafe instructions. Do not use generic filler or repeat the same idea.""",
-        {**context, "research": research}
-    )
-    script = validate_script(parse_json(script_raw))
+    script_system = """Return one JSON object only. Required top-level keys: title (string), hook (string), narration (string), scenes (array). Write the complete voiceover in narration. Create 6-8 scenes. Every scene must contain title, visual, narration_segment, on_screen_text, image_search_query as non-empty strings. narration_segment text must appear verbatim in narration. Do not put the narration only inside scenes. Use the requested language and duration. No invented technical values, wiring, terminals, parameters or unsafe instructions."""
+    script_context = {**context, "research": research}
+    script_raw = ""
+    script = None
+    last_error = None
+    for attempt in range(2):
+        try:
+            if attempt == 0:
+                script_raw = run_agent("Script Agent", script_system, script_context, json_mode=True)
+            else:
+                print("[SCRIPT QA] Requesting one structured repair from Script Agent.", flush=True)
+                repair_context = {
+                    **script_context,
+                    "invalid_previous_output": script_raw[:12000],
+                    "validation_error": str(last_error),
+                    "repair_instruction": "Return a complete corrected JSON object. Ensure narration is a non-empty top-level string and every scene has all required fields. Do not explain."
+                }
+                script_raw = run_agent("Script Agent Repair", script_system, repair_context, json_mode=True)
+            script = validate_script(parse_json(script_raw))
+            break
+        except Exception as exc:
+            last_error = exc
+            if attempt == 1:
+                raise ValueError("Script Agent failed schema validation after one repair attempt: " + str(last_error))
+    if script is None:
+        raise ValueError("Script Agent did not produce a valid script.")
     write_status("director", "Director Agent is defining shot language and continuity.", 32)
     direction_raw = run_agent(
         "Director Agent",
