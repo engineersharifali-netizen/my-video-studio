@@ -31,6 +31,20 @@ class LocalWorkerTests(unittest.TestCase):
         }
         self.assertEqual(len(worker.validate_script(script)["scenes"]), 4)
 
+    def test_validate_script_recovers_missing_scene_title(self):
+        script = {
+            "narration": "A VFD changes motor speed by changing frequency.",
+            "scenes": [
+                {
+                    "visual": "A variable frequency drive beside an induction motor",
+                    "narration_segment": "A VFD changes motor speed.",
+                    "on_screen_text": "Variable frequency control"
+                }
+            ] * 4
+        }
+        normalized = worker.validate_script(script)
+        self.assertEqual(normalized["scenes"][0]["title"], "Variable frequency control")
+
     def test_validate_script_rejects_missing_narration(self):
         with self.assertRaises(ValueError):
             worker.validate_script({"narration": "", "scenes": []})
